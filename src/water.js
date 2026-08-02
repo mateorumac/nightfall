@@ -1,36 +1,45 @@
 import * as THREE from 'three';
+import { Water as ThreeWater } from 'three/addons/objects/Water.js';
 import { CONFIG } from './config.js';
+import { SUN_DIRECTION } from './sky.js';
 
-const SIZE = 5200;
-const SEGMENTS = 40;
-const SNAP = 60; // recenter grid, avoids swimming/jitter of the ripple pattern
+const SNAP = 60; // recenter grid, avoids swimming/jitter of the reflection target
 
 export class Water {
   constructor(scene) {
-    const geometry = new THREE.PlaneGeometry(SIZE, SIZE, SEGMENTS, SEGMENTS);
-    geometry.rotateX(-Math.PI / 2);
-    this.basePos = geometry.attributes.position.array.slice();
-    this.geometry = geometry;
+    const W = CONFIG.water;
+    const geometry = new THREE.PlaneGeometry(W.size, W.size);
 
-    this.material = new THREE.MeshStandardMaterial({
-      color: CONFIG.colors.water,
-      roughness: CONFIG.water.roughness,
-      metalness: 0.0,
-      transparent: true,
-      opacity: 0.88,
+    const waterNormals = new THREE.TextureLoader().load(
+      `${import.meta.env.BASE_URL}textures/waternormals.jpg`
+    );
+    waterNormals.wrapS = waterNormals.wrapT = THREE.RepeatWrapping;
+
+    const water = new ThreeWater(geometry, {
+      textureWidth: W.reflectionRes,
+      textureHeight: W.reflectionRes,
+      waterNormals,
+      sunDirection: SUN_DIRECTION.clone(),
+      sunColor: W.sunColor,
+      waterColor: CONFIG.colors.water,
+      distortionScale: W.distortionScale,
+      alpha: 1.0,
+      fog: true,
     });
+    water.rotation.x = -Math.PI / 2;
+    water.position.y = 0;
+    scene.add(water);
 
-    this.mesh = new THREE.Mesh(geometry, this.material);
-    this.mesh.position.y = 0;
-    scene.add(this.mesh);
+    this.geometry = geometry;
+    this.waterNormals = waterNormals;
+    this.mesh = water;
 
     this.anchorX = Infinity;
     this.anchorZ = Infinity;
-    this.time = 0;
   }
 
   update(playerX, playerZ, dt) {
-    this.time += dt;
+    this.mesh.material.uniforms['time'].value += dt * CONFIG.water.flowSpeed;
 
     const anchorX = Math.round(playerX / SNAP) * SNAP;
     const anchorZ = Math.round(playerZ / SNAP) * SNAP;
@@ -39,22 +48,12 @@ export class Water {
       this.anchorZ = anchorZ;
       this.mesh.position.set(anchorX, 0, anchorZ);
     }
-
-    const pos = this.geometry.attributes.position;
-    const base = this.basePos;
-    const t = this.time * 0.35;
-    for (let i = 0; i < pos.count; i++) {
-      const x = base[i * 3] + anchorX;
-      const z = base[i * 3 + 2] + anchorZ;
-      const wave = Math.sin(x * 0.01 + t) * 0.7 + Math.sin(z * 0.014 - t * 0.8) * 0.5;
-      pos.setY(i, wave);
-    }
-    pos.needsUpdate = true;
-    this.geometry.computeVertexNormals();
   }
 
   dispose() {
     this.geometry.dispose();
-    this.material.dispose();
+    this.waterNormals.dispose();
+    this.mesh.material.uniforms.mirrorSampler.value.dispose();
+    this.mesh.material.dispose();
   }
 }

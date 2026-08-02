@@ -138,7 +138,11 @@ export const CONFIG = {
   },
 
   water: {
-    roughness: 0.45, // higher = softer, broader sun sheen instead of a hard glint pillar
+    sunColor: 0xffb27a, // warm dusk glitter tint, matches the sun glow
+    distortionScale: 3.5, // ripple/reflection distortion strength
+    reflectionRes: 512, // reflection render-target resolution; lower if framerate drops
+    flowSpeed: 0.35, // ripple animation speed
+    size: 5200, // world-units span of the water plane
   },
 
   stars: {
