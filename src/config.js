@@ -69,6 +69,14 @@ export const CONFIG = {
     // the vertex spacing (size / segments) so rebuilds always sample the same world
     // lattice and distant terrain never visibly shifts. See terrain.js's STEP constant.
     step: 130,
+    // The heightfield rebuild (ridged multifractal + domain warp + erosion + slope
+    // sampling, per vertex) is expensive enough to block a frame if done all at once when
+    // the player crosses a cell boundary. Spread across frames instead: this many grid
+    // rows get (re)computed per frame into an off-screen scratch buffer, which only gets
+    // swapped into the live geometry once the whole grid is done — so the displayed
+    // terrain never shows a half-updated, mixed-anchor state. See TerrainPatch in
+    // terrain.js.
+    rebuildRowsPerFrame: 16,
     heightScale: 130, // vertical exaggeration — kept modest so peaks stay wider than tall
     baseHeight: -38, // shifts noise field down so parts of it sit below sea level (y=0)
     noiseScale: 0.0016, // fbm frequency
@@ -114,13 +122,27 @@ export const CONFIG = {
     autoLevelRate: 1.6, // pitch return-to-zero rate when no input
     rollFromYaw: 0.9, // visual bank amount per unit yaw input
     rollLerp: 4.5,
-    collisionMargin: 3.5, // min clearance above terrain/water before crash
     maxAltitude: 900, // above the higher of terrain/sea level
     dtClamp: 0.05,
     // Altitude-above-ground band (in world units) over which the HUD danger warning
-    // ramps from 0 (safe) to 1 (critical, right above collisionMargin).
+    // ramps from 0 (safe) to 1 (critical, right above collision.margin).
     dangerAltitude: 60,
     dangerAltitudeCritical: 15,
+  },
+
+  // Crash detection only (see aircraft.js Aircraft.update) — flight physics and terrain
+  // generation are untouched by these. Sampled against the same terrainHeight() the mesh
+  // renders from, at points matching the aircraft's actual footprint (nose/tail/wingtips),
+  // so what you see is what you hit.
+  collision: {
+    margin: 2.5, // min clearance (world units) at a sample point before it counts as breached
+    // Multiplies the aircraft's real measured footprint (from its bounding box) before
+    // placing the nose/tail/wingtip sample points. <1 shrinks it inward from the visual
+    // hull — deliberately, so a wingtip that's merely hanging over a cliff edge (visually
+    // clear, no actual contact) doesn't trigger a crash. A bounding box also typically
+    // extends past the visible silhouette (engine intakes, control surfaces), so this is
+    // meaningfully less than 1 even for a "tight" fit. Bias toward leniency; arcade feel.
+    footprintScale: 0.65,
   },
 
   rings: {

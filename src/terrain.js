@@ -227,43 +227,81 @@ export class TerrainPatch {
     this.anchorX = Infinity;
     this.anchorZ = Infinity;
     this.color = new THREE.Color();
+
+    // Amortized-rebuild scratch state. The staging buffers are allocated once and reused
+    // for every future rebuild (no per-rebuild GC pressure) and are only ever copied into
+    // the live geometry attributes atomically, once a rebuild has fully finished — so the
+    // displayed terrain is always either the old anchor or the new one, never a mix of
+    // both (which would show as a seam/pop). this._job is null when idle.
+    this._stagePos = new Float32Array(count * 3);
+    this._stageCol = new Float32Array(count * 4);
+    this._stageUV = new Float32Array(count * 2);
+    this._job = null;
   }
 
   update(playerX, playerZ) {
     const anchorX = Math.round(playerX / STEP) * STEP;
     const anchorZ = Math.round(playerZ / STEP) * STEP;
-    if (anchorX === this.anchorX && anchorZ === this.anchorZ) return;
-    this.anchorX = anchorX;
-    this.anchorZ = anchorZ;
-    this.rebuild(anchorX, anchorZ);
+
+    // First build ever: do it synchronously so terrain is present for the very first
+    // frame (this is a one-time startup cost, not the recurring in-flight hitch).
+    if (this.anchorX === Infinity) {
+      this._rebuildSync(anchorX, anchorZ);
+      this.anchorX = anchorX;
+      this.anchorZ = anchorZ;
+      return;
+    }
+
+    // Every subsequent recenter is amortized across frames. If the player has moved on
+    // to a newer anchor before the current job finished, retarget it — we only ever
+    // chase the freshest anchor, never waste time finishing a stale intermediate one.
+    const targetX = this._job ? this._job.anchorX : this.anchorX;
+    const targetZ = this._job ? this._job.anchorZ : this.anchorZ;
+    if (anchorX !== targetX || anchorZ !== targetZ) {
+      this._job = { anchorX, anchorZ, row: 0 };
+    }
+    if (this._job) this._processJob();
   }
 
-  rebuild(anchorX, anchorZ) {
+  // Fills the given (already correctly-sized) plain arrays for vertex i, whose fixed
+  // local-space coordinates are (lx, lz). Shared by the sync initial build and the
+  // amortized per-frame chunks below so both paths compute pixels identically.
+  _computeVertex(anchorX, anchorZ, i, outPos, outCol, outUV) {
+    const pos = this.geometry.attributes.position;
+    const lx = pos.getX(i);
+    const lz = pos.getZ(i);
+    const wx = anchorX + lx;
+    const wz = anchorZ + lz;
+    const h = terrainHeight(wx, wz);
+
+    const hx = terrainHeight(wx + SLOPE_EPS, wz);
+    const hz = terrainHeight(wx, wz + SLOPE_EPS);
+    const slope = (Math.abs(h - hx) + Math.abs(h - hz)) / (SLOPE_EPS * 2);
+
+    elevationColor(h, slope, this.color);
+    const rock = rockAmount(h, slope);
+
+    outPos[i * 3] = lx;
+    outPos[i * 3 + 1] = h;
+    outPos[i * 3 + 2] = lz;
+    outCol[i * 4] = this.color.r;
+    outCol[i * 4 + 1] = this.color.g;
+    outCol[i * 4 + 2] = this.color.b;
+    outCol[i * 4 + 3] = rock;
+    // World-locked planar UVs: derived from world position (not local mesh coords) so
+    // the texture stays fixed in world space and doesn't pop/slide when the patch
+    // recenters and rebuilds under the player.
+    outUV[i * 2] = wx * T.textureScale;
+    outUV[i * 2 + 1] = wz * T.textureScale;
+  }
+
+  _rebuildSync(anchorX, anchorZ) {
     const pos = this.geometry.attributes.position;
     const col = this.geometry.attributes.color;
     const uv = this.geometry.attributes.uv;
 
     for (let i = 0; i < pos.count; i++) {
-      const lx = pos.getX(i);
-      const lz = pos.getZ(i);
-      const wx = anchorX + lx;
-      const wz = anchorZ + lz;
-      const h = terrainHeight(wx, wz);
-      pos.setY(i, h);
-
-      const hx = terrainHeight(wx + SLOPE_EPS, wz);
-      const hz = terrainHeight(wx, wz + SLOPE_EPS);
-      const slope = (Math.abs(h - hx) + Math.abs(h - hz)) / (SLOPE_EPS * 2);
-
-      elevationColor(h, slope, this.color);
-      // slope-blend hook: rock vs. grass mask, written into the color attribute's alpha
-      // channel and read as vColor.a by the rock-blend shader (see terrainRockBlend.js).
-      col.setXYZW(i, this.color.r, this.color.g, this.color.b, rockAmount(h, slope));
-
-      // World-locked planar UVs: derived from world position (not local mesh coords) so
-      // the texture stays fixed in world space and doesn't pop/slide when the patch
-      // recenters and rebuilds under the player.
-      uv.setXY(i, wx * T.textureScale, wz * T.textureScale);
+      this._computeVertex(anchorX, anchorZ, i, pos.array, col.array, uv.array);
     }
 
     pos.needsUpdate = true;
@@ -271,6 +309,43 @@ export class TerrainPatch {
     uv.needsUpdate = true;
     this.geometry.computeVertexNormals();
     this.mesh.position.set(anchorX, 0, anchorZ);
+  }
+
+  // Computes CONFIG.terrain.rebuildRowsPerFrame rows of the pending job's target anchor
+  // into the persistent staging buffers. Only once the last row is done does it copy the
+  // staging buffers into the live geometry in one shot and move the mesh — the only point
+  // at which the visible terrain changes at all.
+  _processJob() {
+    const job = this._job;
+    const rowLength = T.segments + 1;
+    const rowCount = rowLength;
+    const endRow = Math.min(job.row + T.rebuildRowsPerFrame, rowCount);
+
+    for (let r = job.row; r < endRow; r++) {
+      const base = r * rowLength;
+      for (let c = 0; c < rowLength; c++) {
+        this._computeVertex(job.anchorX, job.anchorZ, base + c, this._stagePos, this._stageCol, this._stageUV);
+      }
+    }
+    job.row = endRow;
+
+    if (endRow < rowCount) return;
+
+    const pos = this.geometry.attributes.position;
+    const col = this.geometry.attributes.color;
+    const uv = this.geometry.attributes.uv;
+    pos.array.set(this._stagePos);
+    col.array.set(this._stageCol);
+    uv.array.set(this._stageUV);
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    uv.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.mesh.position.set(job.anchorX, 0, job.anchorZ);
+
+    this.anchorX = job.anchorX;
+    this.anchorZ = job.anchorZ;
+    this._job = null;
   }
 
   /**

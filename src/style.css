@@ -516,13 +516,27 @@ body {
 }
 
 .ring-indicator .chevron {
+  position: relative;
   width: 0;
   height: 0;
   border-left: 9px solid transparent;
   border-right: 9px solid transparent;
-  border-bottom: 14px solid var(--accent);
-  filter: drop-shadow(0 0 8px var(--accent-glow));
+  border-bottom: 14px solid var(--accent2);
+  filter: drop-shadow(0 0 8px var(--accent2-glow));
   transform: rotate(var(--chevron-rot, 0deg));
+}
+
+.ring-indicator .chevron::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -4px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 6px solid var(--accent);
+  filter: drop-shadow(0 0 6px var(--accent-glow));
 }
 
 .ring-indicator .ring-distance {

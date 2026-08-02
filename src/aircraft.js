@@ -147,6 +147,17 @@ function collectGLTFDisposables(root) {
   return { geometries, materials, textures };
 }
 
+// Half-extents of a fresh, unparented object's local-space bounding box along the game's
+// wingspan (X) and nose-tail (Z) axes, scaled to match whatever visual scale the object
+// will actually be shown at. Used to size the collision footprint (see aircraft.js
+// Aircraft.update) off the real model instead of a guessed constant, per axis convention:
+// nose points +Z, wings extend along X (see CONFIG.aircraft.rotationOffset comment).
+function measureFootprint(object3D, scale) {
+  const box = new THREE.Box3().setFromObject(object3D);
+  const size = box.getSize(new THREE.Vector3());
+  return { halfSpan: (size.x * scale) / 2, halfLength: (size.z * scale) / 2 };
+}
+
 function disposeCollected({ geometries, materials, textures }) {
   for (const g of geometries) g.dispose();
   for (const m of materials) m.dispose();
@@ -166,7 +177,12 @@ export class Aircraft {
     this._placeholderDisposables = placeholder.disposables;
     this._placeholderActive = true;
     this.visual = placeholder.group;
+    // Measured before parenting (matrixWorld is still just its own identity-based local
+    // transform) so this is a pure local-space size, not skewed by the rig's current
+    // position/rotation. Replaced with the real model's measurement in _swapToModel.
+    this.footprint = measureFootprint(placeholder.group, 1);
     this.mesh.add(this.visual);
+    this._right = new THREE.Vector3();
 
     this._modelDisposables = null;
     this._disposed = false;
@@ -222,6 +238,11 @@ export class Aircraft {
     // Recenter: shift the model so its bounding-box center sits at the container's
     // origin, so banking/pitch rotate around the aircraft's center, not an off-pivot.
     const box = new THREE.Box3().setFromObject(model);
+    // Real model is very likely a different size than the placeholder's guessed
+    // dimensions — replace the collision footprint with the actual measurement, scaled
+    // to match the container's scale, now that it's available.
+    const modelSize = box.getSize(new THREE.Vector3());
+    this.footprint = { halfSpan: (modelSize.x * A.scale) / 2, halfLength: (modelSize.z * A.scale) / 2 };
     const center = box.getCenter(new THREE.Vector3());
     model.position.sub(center);
 
@@ -296,6 +317,7 @@ export class Aircraft {
 
     const euler = new THREE.Euler(this.pitch, this.heading, this.roll, 'YXZ');
     this.forward.set(0, 0, -1).applyEuler(euler);
+    this._right.set(1, 0, 0).applyEuler(euler);
 
     this.position.addScaledVector(this.forward, this.speed * dt);
 
@@ -303,7 +325,50 @@ export class Aircraft {
     const ceiling = floor + F.maxAltitude;
     if (this.position.y > ceiling) this.position.y = ceiling;
 
-    if (this.position.y < floor + F.collisionMargin) {
+    // Crash test: sample the SAME terrainHeight() the mesh renders from at points
+    // matching the aircraft's real footprint (nose/tail/wingtips, from its bounding box —
+    // see measureFootprint/_swapToModel), not just the center. A single wingtip grazing
+    // over a cliff edge shouldn't kill the player, so only the fuselage/nose sample
+    // (the core of the body) crashes on its own; the tail/wingtips only count if at
+    // least two of them are breached at once — i.e. the body is genuinely plowing in,
+    // not just clipping an edge.
+    const C = CONFIG.collision;
+    const halfLength = this.footprint.halfLength * C.footprintScale;
+    const halfSpan = this.footprint.halfSpan * C.footprintScale;
+    const px = this.position.x;
+    const py = this.position.y;
+    const pz = this.position.z;
+
+    // Each sample point's HEIGHT, not just its horizontal position, has to follow the
+    // aircraft's actual pitch/roll — forward.y and _right.y are exactly that tilt (both
+    // vectors already went through the full euler above). Using the flat center height
+    // for every point would place e.g. a banked-up wingtip's sample well below where it
+    // visually is, reading as a hit that was never actually close.
+    const centerClear = py - floor;
+    const noseClear =
+      py +
+      this.forward.y * halfLength -
+      Math.max(terrainHeight(px + this.forward.x * halfLength, pz + this.forward.z * halfLength), 0);
+    const tailClear =
+      py -
+      this.forward.y * halfLength -
+      Math.max(terrainHeight(px - this.forward.x * halfLength, pz - this.forward.z * halfLength), 0);
+    const wingLClear =
+      py -
+      this._right.y * halfSpan -
+      Math.max(terrainHeight(px - this._right.x * halfSpan, pz - this._right.z * halfSpan), 0);
+    const wingRClear =
+      py +
+      this._right.y * halfSpan -
+      Math.max(terrainHeight(px + this._right.x * halfSpan, pz + this._right.z * halfSpan), 0);
+
+    const coreHit = centerClear < C.margin || noseClear < C.margin;
+    let extremityHits = 0;
+    if (tailClear < C.margin) extremityHits++;
+    if (wingLClear < C.margin) extremityHits++;
+    if (wingRClear < C.margin) extremityHits++;
+
+    if (coreHit || extremityHits >= 2) {
       this.position.y = Math.max(this.position.y, floor);
       this.crashed = true;
     }
