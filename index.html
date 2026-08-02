@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Fly a small jet through glowing rings over endless dusk terrain. An interactive piece by Mateo Rumac." />
+    <title>Nightfall · Mateo Rumac</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="shake-rig">
+        <div id="scene-container" aria-hidden="true"></div>
+      </div>
+
+      <div id="vignette" aria-hidden="true"></div>
+      <div id="danger-vignette" aria-hidden="true" hidden></div>
+      <div id="crash-flash" aria-hidden="true" hidden></div>
+
+      <!-- In-flight HUD -->
+      <div id="hud" class="hud" hidden>
+        <div id="hud-telemetry" class="hud-cluster instrument-panel">
+          <div class="gauge">
+            <div class="gauge-head">
+              <span class="gauge-label">Speed</span>
+              <span class="gauge-unit">kt</span>
+            </div>
+            <span class="gauge-value" id="hud-speed">000</span>
+            <div class="gauge-bar"><div class="gauge-fill" id="hud-speed-fill"></div></div>
+          </div>
+          <div class="gauge">
+            <div class="gauge-head">
+              <span class="gauge-label">Altitude</span>
+              <span class="gauge-unit">m</span>
+            </div>
+            <span class="gauge-value" id="hud-altitude">000</span>
+            <div class="gauge-bar"><div class="gauge-fill" id="hud-altitude-fill"></div></div>
+          </div>
+        </div>
+
+        <div id="hud-objectives" class="hud-cluster instrument-panel">
+          <div class="stat" id="stat-score">
+            <span class="stat-value" id="hud-score">0</span>
+            <span class="stat-label">Score</span>
+          </div>
+          <div class="stat" id="stat-time">
+            <span class="stat-value" id="hud-time">0:00</span>
+            <span class="stat-label">Time</span>
+          </div>
+        </div>
+
+        <div id="danger-warning" class="danger-warning" hidden>Pull Up</div>
+      </div>
+
+      <div id="reticle" class="reticle" aria-hidden="true" hidden>
+        <span class="corner tl"></span>
+        <span class="corner tr"></span>
+        <span class="corner bl"></span>
+        <span class="corner br"></span>
+      </div>
+
+      <div id="ring-indicator" class="ring-indicator" aria-hidden="true" hidden>
+        <span class="chevron"></span>
+        <span class="ring-distance" id="ring-distance"></span>
+      </div>
+
+      <button id="mute-toggle" class="icon-btn mute-toggle" type="button" aria-label="Mute sound" aria-pressed="false">
+        <svg class="icon icon-sound" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
+          <path d="M16.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" />
+          <path d="M19 6a9 9 0 0 1 0 12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" opacity="0.6" />
+        </svg>
+        <svg class="icon icon-muted" viewBox="0 0 24 24" aria-hidden="true" hidden>
+          <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
+          <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+        </svg>
+      </button>
+
+      <p class="signature">Mateo Rumac <span class="version-tag">v1.0</span></p>
+
+      <main id="intro" class="screen screen-intro" role="dialog" aria-labelledby="intro-title" aria-describedby="intro-desc">
+        <div class="intro-content">
+          <p class="eyebrow">Arcade Flight</p>
+          <h1 id="intro-title" class="display-title">Nightfall</h1>
+          <p id="intro-desc" class="tagline">
+            Fly through the amber rings to score. The sea and the mountains don't forgive.
+          </p>
+          <button id="start-btn" class="btn btn-primary" aria-label="Take off and start flying">
+            <span>Take Off</span>
+          </button>
+          <p id="best-score" class="best-score" hidden>Best&nbsp;<span id="best-score-value">0</span></p>
+        </div>
+
+        <div class="controls-footer">
+          <div class="keycaps" aria-hidden="true">
+            <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
+            <span class="keycaps-sep">/</span>
+            <kbd class="key-wide">Space</kbd>
+          </div>
+          <p class="hint">Keyboard to steer &amp; boost &nbsp;·&nbsp; Touch: drag to steer</p>
+        </div>
+      </main>
+
+      <section id="crash" class="screen screen-crash" role="dialog" aria-labelledby="crash-title" hidden>
+        <div class="crash-content instrument-panel">
+          <h1 id="crash-title"><span class="sr-only">Flight ended.</span>Down</h1>
+          <div class="results-grid">
+            <div class="result">
+              <span class="result-value" id="crash-score">0</span>
+              <span class="result-label">Score</span>
+            </div>
+            <div class="result">
+              <span class="result-value" id="crash-time">0:00</span>
+              <span class="result-label">Time</span>
+            </div>
+          </div>
+          <p id="new-best" class="new-best" hidden>New Best</p>
+          <div class="crash-actions">
+            <button id="retry-btn" class="btn btn-primary" aria-label="Reset and fly again">Fly Again</button>
+            <button id="menu-btn" class="btn btn-secondary" aria-label="Return to menu">Menu</button>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

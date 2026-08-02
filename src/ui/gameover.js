@@ -1,0 +1,69 @@
+import { formatTime } from './format.js';
+import { submitScore } from './bestScore.js';
+
+export class GameOver {
+  constructor(sound) {
+    this.sound = sound;
+    this.crash = document.getElementById('crash');
+    this.shakeRig = document.getElementById('shake-rig');
+    this.flashEl = document.getElementById('crash-flash');
+    this.retryBtn = document.getElementById('retry-btn');
+    this.menuBtn = document.getElementById('menu-btn');
+    this.scoreEl = document.getElementById('crash-score');
+    this.timeEl = document.getElementById('crash-time');
+    this.newBestEl = document.getElementById('new-best');
+
+    this.retryBtn.addEventListener('mouseenter', () => this.sound?.playHover());
+    this.menuBtn.addEventListener('mouseenter', () => this.sound?.playHover());
+  }
+
+  onRetry(handler) {
+    this._retryHandler = () => {
+      this.sound?.playConfirm();
+      handler();
+    };
+    this.retryBtn.addEventListener('click', this._retryHandler);
+  }
+
+  onMenu(handler) {
+    this._menuHandler = () => {
+      this.sound?.playConfirm();
+      handler();
+    };
+    this.menuBtn.addEventListener('click', this._menuHandler);
+  }
+
+  show({ score, time }) {
+    this.scoreEl.textContent = String(score);
+    this.timeEl.textContent = formatTime(time);
+
+    const isNewBest = submitScore(score);
+    this.newBestEl.hidden = !isNewBest;
+
+    this.crash.hidden = false;
+    this.crash.classList.remove('leaving');
+
+    this.sound?.playCrash();
+    this.sound?.stopAmbient();
+
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.shakeRig.classList.remove('shaking');
+      void this.shakeRig.offsetWidth;
+      this.shakeRig.classList.add('shaking');
+
+      this.flashEl.hidden = false;
+      this.flashEl.classList.remove('flashing');
+      void this.flashEl.offsetWidth;
+      this.flashEl.classList.add('flashing');
+    }
+  }
+
+  hide() {
+    this.crash.hidden = true;
+  }
+
+  dispose() {
+    if (this._retryHandler) this.retryBtn.removeEventListener('click', this._retryHandler);
+    if (this._menuHandler) this.menuBtn.removeEventListener('click', this._menuHandler);
+  }
+}

@@ -1,0 +1,370 @@
+import * as THREE from 'three';
+import { CONFIG } from './config.js';
+import { TerrainPatch, terrainHeight } from './terrain.js';
+import { loadTerrainTextures } from './terrainTextures.js';
+import { Sky, SUN_DIRECTION } from './sky.js';
+import { Water } from './water.js';
+import { Aircraft } from './aircraft.js';
+import { RingCourse } from './rings.js';
+import { InputController } from './input.js';
+import { ChaseCamera } from './camera.js';
+import { PostFX } from './postfx.js';
+import { EnvironmentLighting } from './envLighting.js';
+
+const START_HEADING = 0;
+
+function mergeConfig(overrides) {
+  const merged = { ...CONFIG };
+  for (const key of Object.keys(overrides || {})) {
+    merged[key] = { ...CONFIG[key], ...overrides[key] };
+  }
+  return merged;
+}
+
+/**
+ * Self-contained, framework-agnostic dusk flight scene.
+ * Usage: const scene = new FlightScene(container); scene.start();
+ */
+export class FlightScene {
+  constructor(container, config = {}) {
+    this.container = container;
+    this.config = mergeConfig(config);
+    this.callbacks = {
+      onStats: config.onStats ?? (() => {}),
+      onCrash: config.onCrash ?? (() => {}),
+      onRingPass: config.onRingPass ?? (() => {}),
+      onMiss: config.onMiss ?? (() => {}),
+      onAltitudeDanger: config.onAltitudeDanger ?? (() => {}),
+    };
+    this._prevDanger = 0;
+    this._projectedVec = new THREE.Vector3();
+
+    this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this._buildRenderer();
+    this._buildScene();
+
+    this.state = 'intro'; // 'intro' | 'playing' | 'crashed'
+    this._running = false;
+    this._rafId = null;
+    this._lastTime = 0;
+    this.flightTime = 0;
+
+    this._onResize = this._onResize.bind(this);
+    this._onVisibility = this._onVisibility.bind(this);
+    this._onBlur = this._onBlur.bind(this);
+    this._onFocus = this._onFocus.bind(this);
+    this._tick = this._tick.bind(this);
+  }
+
+  _buildRenderer() {
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.config.render.dprCap));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = this.config.render.exposure;
+    this.renderer = renderer;
+    this.container.appendChild(renderer.domElement);
+  }
+
+  _buildScene() {
+    const scene = new THREE.Scene();
+    const fogColor = new THREE.Color(this.config.colors.fogHorizon);
+    scene.fog = new THREE.FogExp2(fogColor, this.config.render.fogDensity);
+    this.scene = scene;
+
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    this.camera = new THREE.PerspectiveCamera(
+      this.config.render.cameraFov,
+      width / height,
+      0.1,
+      this.config.render.cameraFar
+    );
+
+    this.sun = new THREE.DirectionalLight(this.config.colors.sunGlow, this.config.render.sunIntensity);
+    this.sun.position.copy(SUN_DIRECTION).multiplyScalar(500);
+    scene.add(this.sun);
+
+    this.hemi = new THREE.HemisphereLight(this.config.colors.fogHorizon, 0x0a0c14, this.config.render.hemiIntensity);
+    scene.add(this.hemi);
+
+    // Flat fill so terrain facing away from the sun doesn't crush to pure black.
+    this.ambient = new THREE.AmbientLight(0xffffff, this.config.render.ambientIntensity);
+    scene.add(this.ambient);
+
+    this.envLighting = new EnvironmentLighting(this.renderer, scene, this.config);
+
+    this.sky = new Sky(scene);
+    this.water = new Water(scene);
+    this.terrain = new TerrainPatch(scene, this.renderer);
+    this.aircraft = new Aircraft(scene);
+    this.ringCourse = new RingCourse(scene);
+    // The ring course keeps spawning/scoring even during the autopilot intro cinematic
+    // (so it stays populated ahead of the plane); gate the juice callbacks to real play
+    // so ring-pass/miss SFX and HUD pops don't fire while the player is on the start screen.
+    this.ringCourse.onScore = (score) => {
+      if (this.state === 'playing') this.callbacks.onRingPass(score);
+    };
+    this.ringCourse.onMiss = () => {
+      if (this.state === 'playing') this.callbacks.onMiss();
+    };
+
+    this.chaseCamera = new ChaseCamera(this.camera);
+    this.input = new InputController(this.renderer.domElement);
+
+    this.terrain.update(0, 0);
+    this.water.update(0, 0, 0);
+    this.chaseCamera.snapTo(this.aircraft);
+
+    // Async, non-blocking: terrain keeps its current vertex-color shading until (and
+    // unless) the PBR maps resolve, so a slow or failed load never hides the land.
+    this.terrainTextures = null;
+    loadTerrainTextures()
+      .then((textures) => {
+        this.terrainTextures = textures;
+        this.terrain.applyTextures(textures);
+      })
+      .catch((err) => {
+        console.error('Terrain PBR textures failed to load; keeping vertex-color shading.', err);
+      });
+
+    this.renderer.setSize(width, height);
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera, width, height, this.config.render.bloom);
+  }
+
+  start() {
+    if (this._running) return;
+    this._running = true;
+    this._lastTime = performance.now();
+
+    window.addEventListener('resize', this._onResize);
+    document.addEventListener('visibilitychange', this._onVisibility);
+    window.addEventListener('blur', this._onBlur);
+    window.addEventListener('focus', this._onFocus);
+
+    this._rafId = requestAnimationFrame(this._tick);
+  }
+
+  pause() {
+    if (!this._running) return;
+    this._running = false;
+    if (this._rafId !== null) cancelAnimationFrame(this._rafId);
+    this._rafId = null;
+  }
+
+  resume() {
+    if (this._running) return;
+    this._running = true;
+    this._lastTime = performance.now();
+    this._rafId = requestAnimationFrame(this._tick);
+  }
+
+  /**
+   * Transitions from the intro cinematic into player-controlled flight. Deliberately
+   * does not touch the aircraft's transform or the ring course: the player takes over
+   * flight exactly where the autopilot was, instead of cutting back to a fixed start.
+   */
+  takeOff() {
+    this.ringCourse.restartRun();
+    this.input.reset();
+    this.flightTime = 0;
+    this.state = 'playing';
+  }
+
+  /** Full reset after a crash. */
+  retry() {
+    this.aircraft.reset();
+    this.ringCourse.reset(this.aircraft.position, START_HEADING);
+    this.input.reset();
+    this.flightTime = 0;
+    this.state = 'playing';
+  }
+
+  /** Returns from a crashed run to the autopilot intro cinematic. */
+  returnToMenu() {
+    this.aircraft.reset();
+    this.ringCourse.reset(this.aircraft.position, START_HEADING);
+    this.input.reset();
+    this.flightTime = 0;
+    this.state = 'intro';
+  }
+
+  _onResize() {
+    const width = this.container.clientWidth || window.innerWidth;
+    const height = this.container.clientHeight || window.innerHeight;
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(width, height);
+    this.postfx.setSize(width, height);
+  }
+
+  _onVisibility() {
+    if (document.hidden) this.pause();
+    else this.resume();
+  }
+
+  _onBlur() {
+    this.pause();
+  }
+
+  _onFocus() {
+    this.resume();
+  }
+
+  _tick(now) {
+    if (!this._running) return;
+    const dt = Math.min((now - this._lastTime) / 1000, this.config.flight.dtClamp);
+    this._lastTime = now;
+
+    this._update(dt);
+    this.postfx.render();
+
+    this._rafId = requestAnimationFrame(this._tick);
+  }
+
+  _update(dt) {
+    let control;
+    let bankInfluence = this.config.camera.bankInfluence;
+
+    if (this.state === 'intro') {
+      if (this.reducedMotion) {
+        control = { turn: 0, pitch: 0, boost: false };
+        bankInfluence = this.config.reducedMotion.cameraBankInfluence;
+      } else {
+        control = this._autopilotControl();
+      }
+      this.aircraft.update(dt, control);
+      this.aircraft.crashed = false; // intro flight never "crashes" the UI
+      this.ringCourse.update(this.aircraft.position); // keeps the course ahead of the autopilot
+    } else if (this.state === 'playing') {
+      control = this.input.get();
+      const crashed = this.aircraft.update(dt, control);
+      this.ringCourse.update(this.aircraft.position);
+      this.flightTime += dt;
+      if (crashed) {
+        this.state = 'crashed';
+        this.callbacks.onCrash({
+          score: this.ringCourse.score,
+          rings: this.ringCourse.passed,
+          time: this.flightTime,
+        });
+      }
+    } else {
+      // crashed: freeze aircraft, keep camera settled.
+    }
+
+    this.terrain.update(this.aircraft.position.x, this.aircraft.position.z);
+    this.water.update(this.aircraft.position.x, this.aircraft.position.z, dt);
+    this.chaseCamera.update(dt, this.aircraft, bankInfluence);
+    this.sky.update(this.camera.position);
+
+    if (this.state === 'playing') {
+      const ground = Math.max(terrainHeight(this.aircraft.position.x, this.aircraft.position.z), 0);
+      const altitude = Math.max(this.aircraft.position.y - ground, 0);
+      this.callbacks.onStats({
+        speed: this.aircraft.speed,
+        altitude,
+        score: this.ringCourse.score,
+        rings: this.ringCourse.passed,
+        time: this.flightTime,
+        nextRing: this._projectNextRing(),
+      });
+      this._updateAltitudeDanger(altitude);
+    }
+  }
+
+  /**
+   * Projects the next ring's world position into normalized device coordinates so the
+   * UI can draw a reticle lock and an off-screen edge indicator without touching
+   * FlightScene's own camera/physics state.
+   */
+  _projectNextRing() {
+    const ring = this.ringCourse.rings[0];
+    if (!ring) return null;
+
+    this._projectedVec.copy(ring.center).project(this.camera);
+    const distance = this.aircraft.position.distanceTo(ring.center);
+    const behindCamera = this._projectedVec.z > 1;
+    const onScreen =
+      !behindCamera &&
+      Math.abs(this._projectedVec.x) <= 1 &&
+      Math.abs(this._projectedVec.y) <= 1;
+
+    return {
+      ndcX: this._projectedVec.x,
+      ndcY: this._projectedVec.y,
+      behindCamera,
+      visible: onScreen,
+      distance,
+    };
+  }
+
+  _updateAltitudeDanger(altitude) {
+    const F = this.config.flight;
+    const severity = THREE.MathUtils.clamp(
+      1 - (altitude - F.dangerAltitudeCritical) / (F.dangerAltitude - F.dangerAltitudeCritical),
+      0,
+      1
+    );
+    if (severity > 0 || this._prevDanger > 0) this.callbacks.onAltitudeDanger(severity);
+    this._prevDanger = severity;
+  }
+
+  /** Steers toward the nearest upcoming ring instead of flying a fixed pattern. */
+  _autopilotControl() {
+    const ring = this.ringCourse.rings[0];
+    if (!ring) return { turn: 0, pitch: 0, boost: false };
+
+    const A = this.config.autopilot;
+    const dx = ring.center.x - this.aircraft.position.x;
+    const dz = ring.center.z - this.aircraft.position.z;
+    const horizontalDist = Math.max(Math.hypot(dx, dz), 1);
+
+    const desiredHeading = Math.atan2(-dx, -dz);
+    const headingError = THREE.MathUtils.euclideanModulo(
+      desiredHeading - this.aircraft.heading + Math.PI,
+      Math.PI * 2
+    ) - Math.PI;
+    const turn = THREE.MathUtils.clamp(-headingError * A.headingGain, -1, 1);
+
+    const dy = ring.center.y - this.aircraft.position.y;
+    const desiredPitch = THREE.MathUtils.clamp(
+      Math.atan2(dy, horizontalDist),
+      -this.config.flight.pitchClamp,
+      this.config.flight.pitchClamp
+    );
+    const pitch = THREE.MathUtils.clamp((desiredPitch - this.aircraft.pitch) * A.pitchGain, -1, 1);
+
+    return { turn, pitch, boost: false };
+  }
+
+  dispose() {
+    this.pause();
+    window.removeEventListener('resize', this._onResize);
+    document.removeEventListener('visibilitychange', this._onVisibility);
+    window.removeEventListener('blur', this._onBlur);
+    window.removeEventListener('focus', this._onFocus);
+
+    this.input.dispose();
+    this.envLighting.dispose();
+    this.sky.dispose();
+    this.water.dispose();
+    this.terrain.dispose();
+    if (this.terrainTextures) {
+      for (const set of [this.terrainTextures.grass, this.terrainTextures.rock]) {
+        set.map.dispose();
+        set.normalMap.dispose();
+        set.armMap.dispose();
+      }
+    }
+    this.aircraft.dispose();
+    this.ringCourse.dispose();
+    this.postfx.dispose();
+
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}

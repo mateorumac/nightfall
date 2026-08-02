@@ -1,0 +1,196 @@
+import { formatTime } from './format.js';
+
+const SPEED_MAX = 130;
+const ALTITUDE_GAUGE_MAX = 260;
+const LOCK_RADIUS = 0.14; // NDC distance under which the reticle "locks" onto the next ring
+const EDGE_MARGIN = 48; // px kept clear at the frame edge for the off-screen chevron
+
+function clampToEdge(dirX, dirY, halfW, halfH) {
+  if (dirX === 0 && dirY === 0) return { x: halfW, y: 0 };
+  const scaleX = dirX !== 0 ? halfW / Math.abs(dirX) : Infinity;
+  const scaleY = dirY !== 0 ? halfH / Math.abs(dirY) : Infinity;
+  const scale = Math.min(scaleX, scaleY);
+  return { x: dirX * scale, y: dirY * scale };
+}
+
+export class Hud {
+  constructor(sound) {
+    this.sound = sound;
+
+    this.hud = document.getElementById('hud');
+    this.reticle = document.getElementById('reticle');
+    this.ringIndicator = document.getElementById('ring-indicator');
+    this.ringDistanceEl = document.getElementById('ring-distance');
+    this.dangerVignette = document.getElementById('danger-vignette');
+    this.dangerWarning = document.getElementById('danger-warning');
+
+    this.speedEl = document.getElementById('hud-speed');
+    this.speedFillEl = document.getElementById('hud-speed-fill');
+    this.altitudeEl = document.getElementById('hud-altitude');
+    this.altitudeFillEl = document.getElementById('hud-altitude-fill');
+    this.scoreEl = document.getElementById('hud-score');
+    this.scoreStatEl = document.getElementById('stat-score');
+    this.timeEl = document.getElementById('hud-time');
+
+    this._displayedScore = 0;
+    this._scoreTarget = 0;
+    this._scoreTweenId = null;
+    this._lastRingScreen = null;
+    this._locked = false;
+  }
+
+  show() {
+    this.hud.hidden = false;
+    this.reticle.hidden = false;
+    this.hud.classList.add('entering');
+    window.setTimeout(() => this.hud.classList.remove('entering'), 500);
+  }
+
+  hide() {
+    this.hud.hidden = true;
+    this.reticle.hidden = true;
+    this.ringIndicator.hidden = true;
+    this.dangerVignette.hidden = true;
+    this.dangerWarning.hidden = true;
+  }
+
+  reset() {
+    this._displayedScore = 0;
+    this._scoreTarget = 0;
+    this.scoreEl.textContent = '0';
+    this.timeEl.textContent = '0:00';
+    this._locked = false;
+    this.reticle.classList.remove('locked');
+  }
+
+  updateStats({ speed, altitude, score, time, nextRing }) {
+    this.speedEl.textContent = Math.round(speed).toString();
+    this.speedFillEl.style.setProperty('--fill', Math.min(speed / SPEED_MAX, 1).toFixed(3));
+
+    this.altitudeEl.textContent = Math.round(altitude).toString();
+    this.altitudeFillEl.style.setProperty('--fill', Math.min(altitude / ALTITUDE_GAUGE_MAX, 1).toFixed(3));
+
+    this.timeEl.textContent = formatTime(time);
+
+    this._tweenScoreTo(score);
+    this._updateReticleAndIndicator(nextRing);
+  }
+
+  _tweenScoreTo(target) {
+    // updateStats runs every render frame, not just when score changes — only (re)start
+    // a tween when the target actually moves, otherwise a mid-tween call would cancel
+    // and restart the animation from its own not-yet-caught-up displayed value every
+    // frame, which never converges to the real target.
+    if (target === this._scoreTarget) return;
+    this._scoreTarget = target;
+    if (this._scoreTweenId) cancelAnimationFrame(this._scoreTweenId);
+
+    const from = this._displayedScore;
+    const start = performance.now();
+    const duration = 300;
+
+    const step = (now) => {
+      const t = Math.min((now - start) / duration, 1);
+      const value = Math.round(from + (target - from) * (1 - Math.pow(1 - t, 3)));
+      this.scoreEl.textContent = value.toString();
+      this._displayedScore = value;
+      if (t < 1) {
+        this._scoreTweenId = requestAnimationFrame(step);
+      } else {
+        this._scoreTweenId = null;
+      }
+    };
+    this._scoreTweenId = requestAnimationFrame(step);
+  }
+
+  _updateReticleAndIndicator(nextRing) {
+    if (!nextRing) {
+      this.ringIndicator.hidden = true;
+      this._setLocked(false);
+      return;
+    }
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const halfW = w / 2;
+    const halfH = h / 2;
+
+    if (nextRing.visible) {
+      this.ringIndicator.hidden = true;
+      this._lastRingScreen = {
+        x: halfW + nextRing.ndcX * halfW,
+        y: halfH - nextRing.ndcY * halfH,
+      };
+      const ndcDist = Math.hypot(nextRing.ndcX, nextRing.ndcY);
+      this._setLocked(ndcDist < LOCK_RADIUS);
+    } else {
+      this._setLocked(false);
+      let dirX = nextRing.ndcX;
+      let dirY = -nextRing.ndcY;
+      if (nextRing.behindCamera) {
+        dirX = -dirX;
+        dirY = -dirY;
+      }
+      const edge = clampToEdge(dirX, dirY, halfW - EDGE_MARGIN, halfH - EDGE_MARGIN);
+      this.ringIndicator.hidden = false;
+      this.ringIndicator.style.left = `${halfW + edge.x}px`;
+      this.ringIndicator.style.top = `${halfH - edge.y}px`;
+      const angleDeg = (Math.atan2(edge.x, edge.y) * 180) / Math.PI;
+      this.ringIndicator.querySelector('.chevron').style.setProperty('--chevron-rot', `${180 - angleDeg}deg`);
+      this.ringDistanceEl.textContent = `${Math.round(nextRing.distance)}m`;
+    }
+  }
+
+  _setLocked(locked) {
+    if (locked === this._locked) return;
+    this._locked = locked;
+    this.reticle.classList.toggle('locked', locked);
+  }
+
+  ringPass() {
+    this.scoreStatEl.classList.remove('pop');
+    // Force reflow so the animation restarts even on rapid consecutive passes.
+    void this.scoreStatEl.offsetWidth;
+    this.scoreStatEl.classList.add('pop');
+
+    const pos = this._lastRingScreen ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+    const pop = document.createElement('div');
+    pop.className = 'ring-pop';
+    pop.textContent = '+1';
+    pop.style.left = `${pos.x}px`;
+    pop.style.top = `${pos.y}px`;
+    pop.addEventListener('animationend', () => pop.remove());
+    document.getElementById('app').appendChild(pop);
+
+    this.sound?.playRingPass();
+  }
+
+  miss() {
+    this.scoreStatEl.classList.remove('miss');
+    void this.scoreStatEl.offsetWidth;
+    this.scoreStatEl.classList.add('miss');
+    this.sound?.playMiss();
+  }
+
+  altitudeDanger(severity) {
+    if (severity <= 0) {
+      this.dangerVignette.hidden = true;
+      this.dangerWarning.hidden = true;
+      return;
+    }
+    const opacity = Math.min(severity * 0.9, 0.9);
+    const speed = 1.6 - severity * 1.1; // seconds; ramps faster as it gets more critical
+    this.dangerVignette.style.setProperty('--danger-opacity', opacity.toFixed(2));
+    this.dangerVignette.style.setProperty('--danger-speed', `${speed.toFixed(2)}s`);
+    this.dangerVignette.hidden = false;
+
+    if (severity > 0.5) {
+      const warnOpacity = (severity - 0.5) / 0.5;
+      this.dangerWarning.style.setProperty('--danger-opacity', warnOpacity.toFixed(2));
+      this.dangerWarning.style.setProperty('--danger-speed', `${speed.toFixed(2)}s`);
+      this.dangerWarning.hidden = false;
+    } else {
+      this.dangerWarning.hidden = true;
+    }
+  }
+}

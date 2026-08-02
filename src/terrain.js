@@ -1,0 +1,280 @@
+import * as THREE from 'three';
+import { createNoise2D } from './noise.js';
+import { CONFIG } from './config.js';
+import { buildVerifiedRockBlendMaterial } from './terrainRockBlend.js';
+
+const noise2D = createNoise2D(20260801);
+const { terrain: T, colors: C } = CONFIG;
+
+function fbm(x, z) {
+  let amp = 1;
+  let freq = 1;
+  let sum = 0;
+  let norm = 0;
+  for (let o = 0; o < T.octaves; o++) {
+    sum += noise2D(x * freq, z * freq) * amp;
+    norm += amp;
+    amp *= T.gain;
+    freq *= T.lacunarity;
+  }
+  return sum / norm; // roughly -1..1
+}
+
+// Ridged multifractal (Musgrave-style): folds each octave into a ridge (1 - |noise|),
+// squares it to sharpen the crest, then weights it by the previous octave's ridge value
+// so detail concentrates into already-ridged areas instead of spreading evenly. This is
+// what turns rounded fbm hills into ridgelines and carved valleys. `octaves` is a param
+// (rather than always T.ridgeOctaves) so ridgeShape() below can also sample a
+// lower-detail version of the same field for summit rounding.
+function ridgedFbm(x, z, octaves) {
+  let amp = 0.5;
+  let freq = 1;
+  let sum = 0;
+  let norm = 0;
+  let weight = 1;
+  for (let o = 0; o < octaves; o++) {
+    let n = 1 - Math.abs(noise2D(x * freq, z * freq));
+    n *= n;
+    n *= weight;
+    weight = THREE.MathUtils.clamp(n * T.ridgeSharpness, 0, 1);
+    sum += n * amp;
+    norm += amp;
+    freq *= T.lacunarity;
+    amp *= T.ridgeGain;
+  }
+  return sum / norm; // 0..1
+}
+
+// Blends the full-detail ridge field toward a version built from fewer octaves (a
+// broader, lower-frequency shape) so summits round off instead of staying knife-edged.
+function ridgeShape(x, z) {
+  const detail = ridgedFbm(x, z, T.ridgeOctaves);
+  const broad = ridgedFbm(x, z, Math.max(1, T.ridgeOctaves - 2));
+  return THREE.MathUtils.lerp(detail, broad, T.heightSmoothing);
+}
+
+// Large-scale landmass shape samples at this fraction of noiseScale (lower frequency),
+// so ridges read as peaks on top of rolling continents rather than being uniformly spiky.
+const BASE_FREQ_SCALE = 0.35;
+// Frequency (relative to the already-scaled sample coords) of the low-frequency lookup
+// used to bend ridge sample coordinates — domain warping.
+const WARP_FREQUENCY = 0.5;
+// Base-elevation range over which ridge detail fades in: below this, terrain stays open,
+// flat/rolling ground (room for water and valleys); above it, ridged peaks fully apply.
+const RIDGE_MASK_LOW = 0.0;
+const RIDGE_MASK_HIGH = 0.45;
+const EROSION_EPS = 0.01;
+
+// Single source of truth for elevation, used by both the mesh and gameplay collision/placement.
+export function terrainHeight(x, z) {
+  const nx = x * T.noiseScale;
+  const nz = z * T.noiseScale;
+
+  // Domain warp: offset the ridge sample coordinates with a second, lower-frequency
+  // noise lookup so ridgelines bend and flow instead of looking grid-aligned.
+  const warpX = noise2D(nx * WARP_FREQUENCY, nz * WARP_FREQUENCY) * T.warpStrength;
+  const warpZ = noise2D(nx * WARP_FREQUENCY + 91.7, nz * WARP_FREQUENCY + 91.7) * T.warpStrength;
+  const wx = nx + warpX;
+  const wz = nz + warpZ;
+
+  const base = fbm(nx * BASE_FREQ_SCALE, nz * BASE_FREQ_SCALE); // -1..1, big rolling landmasses
+  const ridged = ridgeShape(wx, wz); // 0..1, rounded ridgelines/valleys
+
+  // Cheap erosion approximation: sharpen the ridge where its own local slope is already
+  // steep, leave flat areas smooth. Only samples ridgeShape (not terrainHeight itself), so
+  // this stays O(1) and never recurses.
+  const ridgedDx = ridgeShape(wx + EROSION_EPS, wz) - ridged;
+  const ridgedDz = ridgeShape(wx, wz + EROSION_EPS) - ridged;
+  const localSlope = Math.min(Math.hypot(ridgedDx, ridgedDz) / EROSION_EPS, 1);
+  const eroded = ridged * (1 + localSlope * T.erosionAmount);
+
+  // Ridges read more strongly on higher ground; low base stays open, flat/rolling terrain.
+  const ridgeMask = THREE.MathUtils.smoothstep(base, RIDGE_MASK_LOW, RIDGE_MASK_HIGH);
+  // Base layer is weighted up (broad landmass mass under the ridges) while the ridge
+  // contribution is weighted down (wide shoulders instead of thin spikes rising off flat ground).
+  const combined = base * T.baseWeight + eroded * ridgeMask * T.ridgeAmount;
+
+  const shaped = Math.sign(combined) * Math.pow(Math.abs(combined), T.shapePower);
+  return shaped * T.heightScale + T.baseHeight;
+}
+
+const SHORE = new THREE.Color(C.terrainShore);
+const GRASS = new THREE.Color(C.terrainGrass);
+const ROCK = new THREE.Color(C.terrainRock);
+const SNOW = new THREE.Color(C.terrainSnow);
+const WHITE = new THREE.Color(0xffffff);
+
+const tmpA = new THREE.Color();
+const tmpB = new THREE.Color();
+
+function elevationColor(height, slope, out) {
+  // Elevation bands: shore -> grass -> rock -> snow.
+  if (height < T.elevationShoreHigh) {
+    tmpA.copy(SHORE);
+    tmpB.copy(GRASS);
+    tmpA.lerp(tmpB, THREE.MathUtils.smoothstep(height, T.elevationShoreLow, T.elevationShoreHigh));
+  } else if (height < T.elevationRockHigh) {
+    tmpA.copy(GRASS);
+    tmpB.copy(ROCK);
+    tmpA.lerp(tmpB, THREE.MathUtils.smoothstep(height, T.elevationShoreHigh, T.elevationRockHigh));
+  } else {
+    tmpA.copy(ROCK);
+    tmpB.copy(SNOW);
+    tmpA.lerp(tmpB, THREE.MathUtils.smoothstep(height, T.elevationRockHigh, T.elevationSnowHigh));
+  }
+  // Steep slopes read as bare rock regardless of elevation band.
+  const rockMix = THREE.MathUtils.clamp(slope * 2.4, 0, 1);
+  tmpA.lerp(ROCK, rockMix);
+  // Vertex colors are multiplied onto the PBR texture in the shader, so keep them close
+  // to white and let the elevation band show through as a subtle tint rather than a flat
+  // wash that would hide the texture detail.
+  out.copy(WHITE).lerp(tmpA, T.tintStrength);
+}
+
+// World units of elevation, per unit of blendSoftness, that the rock/grass height mask's
+// transition band spans. Keeps a single 0..1-ish blendSoftness knob meaningful for both
+// the (unitless) slope mask and the (world-unit) height mask.
+const HEIGHT_SOFTNESS_SCALE = 60;
+
+// Fraction (0=grass, 1=rock) used to blend the two terrain texture sets. A union of the
+// slope and height masks — not an average — so steep cliffs read as rock at ANY elevation
+// (no flat "snow-line" ring around mountains) while flat, low ground stays grassy.
+function rockAmount(height, slope) {
+  const slopeMask = THREE.MathUtils.smoothstep(
+    slope,
+    T.rockSlopeThreshold - T.blendSoftness,
+    T.rockSlopeThreshold + T.blendSoftness
+  );
+  const heightSoft = T.blendSoftness * HEIGHT_SOFTNESS_SCALE;
+  const heightMask = THREE.MathUtils.smoothstep(
+    height,
+    T.rockHeightThreshold - heightSoft,
+    T.rockHeightThreshold + heightSoft
+  );
+  return Math.max(slopeMask, heightMask);
+}
+
+const SLOPE_EPS = 2.2;
+
+// Vertex spacing of the patch's grid. The recenter step below is snapped to a whole
+// multiple of this so every rebuild samples the exact same world-space lattice, just
+// windowed at a different offset. If the step weren't grid-aligned, each rebuild would
+// sample terrainHeight() at a slightly different phase, and the mesh's interpolated
+// silhouette (e.g. a distant peak) would visibly shift as the anchor moves.
+const SPACING = T.size / T.segments;
+const STEP = Math.max(1, Math.round(T.step / SPACING)) * SPACING;
+
+export class TerrainPatch {
+  constructor(scene, renderer) {
+    this.renderer = renderer;
+
+    const geometry = new THREE.PlaneGeometry(T.size, T.size, T.segments, T.segments);
+    geometry.rotateX(-Math.PI / 2);
+
+    const count = geometry.attributes.position.count;
+    // itemSize 4: rgb = elevation tint, a = rock/grass blend mask (read as vColor.a by the
+    // rock-blend shader; see applyTextures()/terrainRockBlend.js).
+    geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 4), 4));
+    if (!geometry.attributes.uv) {
+      geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+
+    this.geometry = geometry;
+    this.material = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 1,
+      metalness: 0,
+      fog: true,
+    });
+    this.mesh = new THREE.Mesh(geometry, this.material);
+    scene.add(this.mesh);
+
+    this.anchorX = Infinity;
+    this.anchorZ = Infinity;
+    this.color = new THREE.Color();
+  }
+
+  update(playerX, playerZ) {
+    const anchorX = Math.round(playerX / STEP) * STEP;
+    const anchorZ = Math.round(playerZ / STEP) * STEP;
+    if (anchorX === this.anchorX && anchorZ === this.anchorZ) return;
+    this.anchorX = anchorX;
+    this.anchorZ = anchorZ;
+    this.rebuild(anchorX, anchorZ);
+  }
+
+  rebuild(anchorX, anchorZ) {
+    const pos = this.geometry.attributes.position;
+    const col = this.geometry.attributes.color;
+    const uv = this.geometry.attributes.uv;
+
+    for (let i = 0; i < pos.count; i++) {
+      const lx = pos.getX(i);
+      const lz = pos.getZ(i);
+      const wx = anchorX + lx;
+      const wz = anchorZ + lz;
+      const h = terrainHeight(wx, wz);
+      pos.setY(i, h);
+
+      const hx = terrainHeight(wx + SLOPE_EPS, wz);
+      const hz = terrainHeight(wx, wz + SLOPE_EPS);
+      const slope = (Math.abs(h - hx) + Math.abs(h - hz)) / (SLOPE_EPS * 2);
+
+      elevationColor(h, slope, this.color);
+      // slope-blend hook: rock vs. grass mask, written into the color attribute's alpha
+      // channel and read as vColor.a by the rock-blend shader (see terrainRockBlend.js).
+      col.setXYZW(i, this.color.r, this.color.g, this.color.b, rockAmount(h, slope));
+
+      // World-locked planar UVs: derived from world position (not local mesh coords) so
+      // the texture stays fixed in world space and doesn't pop/slide when the patch
+      // recenters and rebuilds under the player.
+      uv.setXY(i, wx * T.textureScale, wz * T.textureScale);
+    }
+
+    pos.needsUpdate = true;
+    col.needsUpdate = true;
+    uv.needsUpdate = true;
+    this.geometry.computeVertexNormals();
+    this.mesh.position.set(anchorX, 0, anchorZ);
+  }
+
+  /**
+   * Applies loaded PBR maps to the existing standard material (grass, single-texture —
+   * this is the guaranteed-visible baseline) and then, if a renderer was supplied, attempts
+   * to upgrade to a grass/rock blended material. Never touches transparency/visibility —
+   * a failed or partial call must not be able to hide terrain.
+   */
+  applyTextures({ grass, rock }) {
+    this.material.map = grass.map;
+    this.material.normalMap = grass.normalMap;
+    this.material.normalScale = new THREE.Vector2(T.normalScale, T.normalScale);
+    // Packed AO/Roughness/Metalness: three.js reads roughness from G and metalness from B.
+    this.material.roughnessMap = grass.armMap;
+    this.material.metalnessMap = grass.armMap;
+    this.material.metalness = 0.05;
+    this.material.needsUpdate = true;
+    this.textures = { grass, rock };
+
+    if (!rock || !this.renderer) return;
+
+    const blended = buildVerifiedRockBlendMaterial({
+      renderer: this.renderer,
+      baseMaterial: this.material,
+      grass,
+      rock,
+      rockUvScale: T.cliffTextureScale / T.textureScale,
+      uniforms: { rockNormalScale: T.cliffNormalScale },
+    });
+    if (!blended) return; // buildVerifiedRockBlendMaterial already logged why; grass-only stays live.
+
+    const previous = this.material;
+    this.material = blended;
+    this.mesh.material = blended;
+    previous.dispose();
+  }
+
+  dispose() {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
