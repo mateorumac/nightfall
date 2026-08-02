@@ -93,7 +93,7 @@ export const CONFIG = {
     warpStrength: 0.8, // domain-warp displacement (in noise-space units) so ridges bend, not grid-align
     erosionAmount: 0.3, // cheap slope-based sharpening: steep ridge flanks sharpen, flats stay smooth
     // Outlier taming — only affects the rare spiky needles, not the mountains generally:
-    maxSlope: 3.2, // world-units-of-height per world-unit-of-distance (see NEEDLE_SLOPE_EPS in terrain.js); above this, a point eases toward the broad ridge-free landmass height instead of its own noise value. Set to Infinity to disable.
+    maxLocalSlope: 3.2, // world-units-of-height per world-unit-of-distance (see NEEDLE_SLOPE_EPS in terrain.js); above this, a point eases toward the broad ridge-free landmass height instead of its own noise value. Set to Infinity to disable.
     peakCeiling: 190, // world Y above which height gets soft-clamped; summits below this are untouched
     peakRolloff: 40, // softness of the peak-ceiling clamp; height asymptotically approaches peakCeiling + peakRolloff and can never exceed it
     // Elevation bands (world Y) driving vertex tint: shore -> grass -> rock -> snow.

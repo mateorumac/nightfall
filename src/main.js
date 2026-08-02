@@ -27,6 +27,27 @@ ui.onMenu(() => {
   ui.showIntro();
 });
 
+ui.onPauseResume(() => {
+  scene.resumeGame();
+  ui.hidePauseToFlying();
+});
+
+ui.onPauseMenu(() => {
+  scene.returnToMenu(); // unconditionally sets state to 'intro', regardless of 'paused'
+  ui.hidePauseToMenu();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Escape') return;
+  if (scene.state === 'paused') {
+    scene.resumeGame();
+    ui.hidePauseToFlying();
+  } else if (scene.state === 'playing') {
+    scene.pauseGame();
+    ui.showPause();
+  }
+});
+
 ui.showIntro();
 scene.start();
 

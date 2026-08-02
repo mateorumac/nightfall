@@ -110,15 +110,15 @@ export function terrainHeight(x, z) {
   const { h: rawH, broad } = rawHeight(x, z);
   let h = rawH;
 
-  // Needle clamp: where the local height slope exceeds maxSlope, ease this point's height
+  // Needle clamp: where the local height slope exceeds maxLocalSlope, ease this point's height
   // toward the broad, ridge-free landmass shape at the same spot. A lone spike's neighbors
   // are low, so it gets pulled way down; a wide steep face's neighbors are just as steep,
   // so the whole face eases toward the same broad value together and keeps its form.
-  if (Number.isFinite(T.maxSlope)) {
+  if (Number.isFinite(T.maxLocalSlope)) {
     const hx = rawHeight(x + NEEDLE_SLOPE_EPS, z).h;
     const hz = rawHeight(x, z + NEEDLE_SLOPE_EPS).h;
     const slope = (Math.abs(rawH - hx) + Math.abs(rawH - hz)) / (NEEDLE_SLOPE_EPS * 2);
-    const ease = THREE.MathUtils.smoothstep(slope, T.maxSlope, T.maxSlope * 1.6);
+    const ease = THREE.MathUtils.smoothstep(slope, T.maxLocalSlope, T.maxLocalSlope * 1.6);
     h = THREE.MathUtils.lerp(h, broad, ease);
   }
 

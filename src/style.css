@@ -848,6 +848,54 @@ body {
   flex-wrap: wrap;
 }
 
+/* Pause */
+
+.pause-content {
+  padding: 40px 48px;
+  max-width: 420px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+  animation: panel-enter var(--t-med) var(--ease-out) both;
+}
+
+.pause-content h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2.2rem, 6vw, 3rem);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--text);
+  text-shadow: 0 0 40px var(--accent-glow);
+}
+
+.pause-actions {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.pause-content .hint {
+  margin: 0;
+  opacity: 1;
+  animation: none;
+}
+
+.pause-content .hint kbd {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   #shake-rig.shaking {
     animation: none;
@@ -864,7 +912,8 @@ body {
   .hint,
   .best-score,
   .hud-cluster,
-  .crash-content {
+  .crash-content,
+  .pause-content {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
@@ -900,7 +949,8 @@ body {
   #hud-objectives {
     right: max(64px, calc(env(safe-area-inset-right) + 52px));
   }
-  .crash-content {
+  .crash-content,
+  .pause-content {
     padding: 30px 24px;
   }
   .results-grid {

@@ -2,6 +2,7 @@ import { SoundEngine } from './sound.js';
 import { Hud } from './hud.js';
 import { Menu } from './menu.js';
 import { GameOver } from './gameover.js';
+import { Pause } from './pause.js';
 
 export class UI {
   constructor() {
@@ -9,6 +10,7 @@ export class UI {
     this.hud = new Hud(this.sound);
     this.menu = new Menu(this.sound);
     this.gameOver = new GameOver(this.sound);
+    this.pauseScreen = new Pause(this.sound);
 
     this._setupMuteToggle();
     this._setupAudioUnlock();
@@ -24,6 +26,14 @@ export class UI {
 
   onMenu(handler) {
     this.gameOver.onMenu(handler);
+  }
+
+  onPauseResume(handler) {
+    this.pauseScreen.onResume(handler);
+  }
+
+  onPauseMenu(handler) {
+    this.pauseScreen.onMenu(handler);
   }
 
   showFlying() {
@@ -44,6 +54,22 @@ export class UI {
     this.gameOver.hide();
     this.menu.show();
     this.sound.stopAmbient();
+  }
+
+  showPause() {
+    this.hud.hide();
+    this.pauseScreen.show();
+  }
+
+  /** Back to flying from a pause — unlike showFlying(), leaves score/time as they were. */
+  hidePauseToFlying() {
+    this.pauseScreen.hide();
+    this.hud.show();
+  }
+
+  hidePauseToMenu() {
+    this.pauseScreen.hide();
+    this.showIntro();
   }
 
   updateStats(stats) {
@@ -97,6 +123,7 @@ export class UI {
   dispose() {
     this.menu.dispose();
     this.gameOver.dispose();
+    this.pauseScreen.dispose();
     if (this._muteHandler) this._muteBtn.removeEventListener('click', this._muteHandler);
   }
 }

@@ -108,6 +108,17 @@
         </div>
       </main>
 
+      <section id="pause" class="screen screen-pause" role="dialog" aria-labelledby="pause-title" hidden>
+        <div class="pause-content instrument-panel">
+          <h1 id="pause-title">Paused</h1>
+          <div class="pause-actions">
+            <button id="pause-resume-btn" class="btn btn-primary" aria-label="Resume flying">Resume</button>
+            <button id="pause-menu-btn" class="btn btn-secondary" aria-label="Quit to menu">Menu</button>
+          </div>
+          <p class="hint">Press <kbd>Esc</kbd> to resume</p>
+        </div>
+      </section>
+
       <section id="crash" class="screen screen-crash" role="dialog" aria-labelledby="crash-title" hidden>
         <div class="crash-content instrument-panel">
           <h1 id="crash-title"><span class="sr-only">Flight ended.</span>Down</h1>

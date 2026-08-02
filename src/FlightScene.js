@@ -172,6 +172,25 @@ export class FlightScene {
     this.state = 'playing';
   }
 
+  /**
+   * Freezes gameplay (input, physics, ring scoring) without touching the render loop —
+   * distinct from pause()/resume() above, which start/stop the rAF loop itself for
+   * tab-visibility handling. This is a `state` transition instead, so it composes safely
+   * with that: if the tab loses focus while paused, the rAF loop also stops as normal,
+   * and on refocus it resumes rendering a still-paused (frozen) scene rather than
+   * silently un-pausing gameplay behind the pause screen.
+   */
+  pauseGame() {
+    if (this.state !== 'playing') return;
+    this.state = 'paused';
+  }
+
+  /** Reverses pauseGame(); a no-op if the game isn't currently paused. */
+  resumeGame() {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+  }
+
   /** Full reset after a crash. */
   retry() {
     this.aircraft.reset();
@@ -224,6 +243,8 @@ export class FlightScene {
   }
 
   _update(dt) {
+    if (this.state === 'paused') return; // fully frozen: no physics, no camera/world motion
+
     let control;
     let bankInfluence = this.config.camera.bankInfluence;
 
