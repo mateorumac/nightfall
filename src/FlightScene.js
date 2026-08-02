@@ -82,7 +82,7 @@ export class FlightScene {
       this.config.render.cameraFar
     );
 
-    this.sun = new THREE.DirectionalLight(this.config.colors.sunGlow, this.config.render.sunIntensity);
+    this.sun = new THREE.DirectionalLight(this.config.render.sunLightColor, this.config.render.sunIntensity);
     this.sun.position.copy(SUN_DIRECTION).multiplyScalar(500);
     scene.add(this.sun);
 

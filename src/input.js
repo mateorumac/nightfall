@@ -3,7 +3,7 @@ import { CONFIG } from './config.js';
 const TURN_KEYS = { ArrowLeft: -1, ArrowRight: 1, KeyA: -1, KeyD: 1 };
 const PITCH_KEYS = { ArrowUp: 1, ArrowDown: -1, KeyW: 1, KeyS: -1 };
 const PREVENT_DEFAULT_CODES = new Set([
-  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'ShiftLeft',
 ]);
 
 export class InputController {
@@ -20,12 +20,12 @@ export class InputController {
     this._onKeyDown = (e) => {
       if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
       this._keys.add(e.code);
-      if (e.code === 'Space') this._boost = true;
+      if (e.code === 'ShiftLeft') this._boost = true;
     };
     this._onKeyUp = (e) => {
       if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
       this._keys.delete(e.code);
-      if (e.code === 'Space') this._boost = false;
+      if (e.code === 'ShiftLeft') this._boost = false;
     };
 
     this._onPointerDown = (e) => {

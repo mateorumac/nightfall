@@ -65,8 +65,10 @@ const RIDGE_MASK_LOW = 0.0;
 const RIDGE_MASK_HIGH = 0.45;
 const EROSION_EPS = 0.01;
 
-// Single source of truth for elevation, used by both the mesh and gameplay collision/placement.
-export function terrainHeight(x, z) {
+// Unclamped elevation straight from the noise fields, plus the same point's broad
+// (ridge-free) landmass height. Kept separate from terrainHeight() so the needle-slope
+// check below can sample it at nearby points without recursing into the clamps.
+function rawHeight(x, z) {
   const nx = x * T.noiseScale;
   const nz = z * T.noiseScale;
 
@@ -94,8 +96,41 @@ export function terrainHeight(x, z) {
   // contribution is weighted down (wide shoulders instead of thin spikes rising off flat ground).
   const combined = base * T.baseWeight + eroded * ridgeMask * T.ridgeAmount;
 
-  const shaped = Math.sign(combined) * Math.pow(Math.abs(combined), T.shapePower);
-  return shaped * T.heightScale + T.baseHeight;
+  const shape = (v) => Math.sign(v) * Math.pow(Math.abs(v), T.shapePower) * T.heightScale + T.baseHeight;
+  return { h: shape(combined), broad: shape(base * T.baseWeight) };
+}
+
+// World-unit sampling offset for the needle-slope check below — coarse enough to sense a
+// spike's own footprint (not single-vertex noise jitter), independent of the mesh's own
+// normal-calculation epsilon (SLOPE_EPS, further down).
+const NEEDLE_SLOPE_EPS = 3;
+
+// Single source of truth for elevation, used by both the mesh and gameplay collision/placement.
+export function terrainHeight(x, z) {
+  const { h: rawH, broad } = rawHeight(x, z);
+  let h = rawH;
+
+  // Needle clamp: where the local height slope exceeds maxSlope, ease this point's height
+  // toward the broad, ridge-free landmass shape at the same spot. A lone spike's neighbors
+  // are low, so it gets pulled way down; a wide steep face's neighbors are just as steep,
+  // so the whole face eases toward the same broad value together and keeps its form.
+  if (Number.isFinite(T.maxSlope)) {
+    const hx = rawHeight(x + NEEDLE_SLOPE_EPS, z).h;
+    const hz = rawHeight(x, z + NEEDLE_SLOPE_EPS).h;
+    const slope = (Math.abs(rawH - hx) + Math.abs(rawH - hz)) / (NEEDLE_SLOPE_EPS * 2);
+    const ease = THREE.MathUtils.smoothstep(slope, T.maxSlope, T.maxSlope * 1.6);
+    h = THREE.MathUtils.lerp(h, broad, ease);
+  }
+
+  // Peak ceiling: above peakCeiling, compress the overflow with an exponential rolloff so
+  // height asymptotically approaches peakCeiling + peakRolloff and can never spike past it.
+  // Summits below the ceiling — the mountains that already look right — are untouched.
+  if (h > T.peakCeiling) {
+    const over = h - T.peakCeiling;
+    h = T.peakCeiling + T.peakRolloff * (1 - Math.exp(-over / Math.max(T.peakRolloff, 1e-3)));
+  }
+
+  return h;
 }
 
 const SHORE = new THREE.Color(C.terrainShore);

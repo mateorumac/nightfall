@@ -35,10 +35,20 @@ function buildPlaceholderMesh() {
   const group = new THREE.Group();
 
   const bodyMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x1c2130, metalness: 0.6, roughness: 0.35 })
+    new THREE.MeshStandardMaterial({
+      color: 0x1c2130,
+      metalness: 0.6,
+      roughness: 0.35,
+      envMapIntensity: CONFIG.aircraft.envMapIntensity,
+    })
   );
   const cockpitMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x05060a, metalness: 0.4, roughness: 0.2 })
+    new THREE.MeshStandardMaterial({
+      color: 0x05060a,
+      metalness: 0.4,
+      roughness: 0.2,
+      envMapIntensity: CONFIG.aircraft.envMapIntensity,
+    })
   );
   const accentMat = track(
     new THREE.MeshStandardMaterial({
@@ -220,7 +230,17 @@ export class Aircraft {
       obj.castShadow = true;
       obj.receiveShadow = true;
       // MeshStandardMaterial (glTF's default PBR material) picks up scene.environment
-      // automatically when no explicit envMap is set — nothing else to wire here.
+      // automatically when no explicit envMap is set. Dial down its intensity so the
+      // shadow side doesn't glow, and clamp roughness/metalness so the strong directional
+      // sun doesn't throw bloom-triggering specular glints — see CONFIG.aircraft.
+      for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
+        if (!mat) continue;
+        if ('envMapIntensity' in mat) mat.envMapIntensity = A.envMapIntensity;
+        if ('roughness' in mat) mat.roughness = Math.max(mat.roughness, A.roughnessFloor);
+        if ('metalness' in mat) mat.metalness = Math.min(mat.metalness, A.metalnessCap);
+        if ('emissiveIntensity' in mat) mat.emissiveIntensity = Math.min(mat.emissiveIntensity, A.emissiveIntensityCap);
+        if (mat.color) mat.color.multiplyScalar(A.albedoScale);
+      }
     });
 
     const container = new THREE.Group();

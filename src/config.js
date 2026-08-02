@@ -6,16 +6,27 @@ export const CONFIG = {
     cameraFar: 3200, // just beyond the fog fade-out
     cameraFov: 55,
     exposure: 1.35, // renderer.toneMappingExposure; raise/lower overall scene brightness
-    sunIntensity: 2.2, // DirectionalLight (the low sun)
-    // Lowered from the pre-HDRI values (0.85 / 0.22): the environment map now supplies
-    // most of the ambient fill, these two just round out the shadow side.
-    hemiIntensity: 0.4,
-    ambientIntensity: 0.08,
+    sunIntensity: 3.4, // DirectionalLight (the low sun) — strong enough to rake real form onto the terrain
+    sunLightColor: 0xffa552, // warm golden-hour amber for the DirectionalLight; kept distinct from the sun sprite/sky glow colors below
+    // Lowered so the warm directional sun reads as the dominant key light instead of
+    // being washed out by flat white/blue fill.
+    hemiIntensity: 0.22,
+    ambientIntensity: 0.04,
     bloom: {
-      strength: 0.6, // UnrealBloomPass strength; higher = wider glow on bright pixels
-      radius: 0.4, // bloom blur radius
-      threshold: 0.85, // luminance floor before a pixel blooms (keeps bloom to sun/rings)
+      strength: 0.5, // UnrealBloomPass strength; higher = wider glow on bright pixels
+      radius: 0.22, // bloom blur radius — kept tight so the sun stays a clean disc, not a smear
+      threshold: 0.92, // luminance floor before a pixel blooms (keeps bloom to sun/rings)
     },
+  },
+
+  sun: {
+    // The sun sprite: a small bright core plus a tight saturated warm halo, drawn
+    // once into a canvas texture (see sky.js buildSunTexture).
+    coreColor: 0xfff3df, // near-white hot core
+    coreSize: 0.09, // fraction of the sprite's radius that's solid core before the halo starts
+    glowColor: 0xffa64d, // saturated warm amber halo — stays this hue all the way to transparent
+    glowFalloff: 0.45, // fraction of the remaining radius (after the core) where the halo has faded to ~35% alpha; lower = tighter halo
+    spriteScale: 260, // world-units size of the sun sprite
   },
 
   aircraft: {
@@ -27,6 +38,28 @@ export const CONFIG = {
     // Model's authored nose points +Z; flip it to match the game's -Z forward axis.
     rotationOffset: { x: 0, y: Math.PI, z: 0 },
     yOffset: 0,
+    // glTF materials pick up scene.environment (the HDRI) automatically at envMapIntensity
+    // 1 by default, which reads as an overly bright, glowy shadow side regardless of which
+    // way the plane faces the sun. Dialed down so the directional sun is the dominant light
+    // and the far side actually reads as shadowed.
+    envMapIntensity: 0.35,
+    // The jet.glb material(s) can come in shinier than intended; a low roughness/high
+    // metalness combo throws sharp specular glints off the strong (3.4) directional sun
+    // that blow past the bloom threshold and read as a glowing halo, not lit-vs-shadowed
+    // shading. Clamped after load — see aircraft.js.
+    roughnessFloor: 0.55,
+    metalnessCap: 0.4,
+    // Some jet.glb parts (engine nacelles) carry their own emissive material, which glows
+    // at a constant brightness regardless of sun direction — capped so it reads as a subtle
+    // detail instead of a bloom-triggering hotspot.
+    emissiveIntensityCap: 0.15,
+    // jet.glb's material is pure white (0xffffff, fully diffuse). Confirmed via a
+    // bloom-disabled screenshot that the shading itself is correct (real lit/shadow
+    // sides) — pure white diffuse under the strong (3.4) directional sun is just bright
+    // enough to trip the bloom threshold on its own, reading as a glowing halo instead of
+    // a solid jet. Scaled down instead of touching bloom globally, since bloom is also
+    // what makes the sun and rings pop.
+    albedoScale: 0.75,
   },
 
   terrain: {
@@ -51,6 +84,10 @@ export const CONFIG = {
     heightSmoothing: 0.55, // blends ridge detail toward a lower-octave version of itself — rounds summits
     warpStrength: 0.8, // domain-warp displacement (in noise-space units) so ridges bend, not grid-align
     erosionAmount: 0.3, // cheap slope-based sharpening: steep ridge flanks sharpen, flats stay smooth
+    // Outlier taming — only affects the rare spiky needles, not the mountains generally:
+    maxSlope: 3.2, // world-units-of-height per world-unit-of-distance (see NEEDLE_SLOPE_EPS in terrain.js); above this, a point eases toward the broad ridge-free landmass height instead of its own noise value. Set to Infinity to disable.
+    peakCeiling: 190, // world Y above which height gets soft-clamped; summits below this are untouched
+    peakRolloff: 40, // softness of the peak-ceiling clamp; height asymptotically approaches peakCeiling + peakRolloff and can never exceed it
     // Elevation bands (world Y) driving vertex tint: shore -> grass -> rock -> snow.
     elevationShoreLow: -14,
     elevationShoreHigh: 4,
@@ -101,8 +138,8 @@ export const CONFIG = {
   },
 
   environment: {
-    intensity: 1.0, // scene.environmentIntensity (or per-material envMapIntensity fallback)
-    rotation: 0, // radians, Y-axis; rotate to align the HDRI's warm horizon with SUN_DIRECTION
+    intensity: 1.0, // scene.environmentIntensity (IBL only — the HDRI is never shown as the visible background)
+    rotation: Math.PI * 0.6, // radians, Y-axis; keeps the HDRI's own baked-in sun out of alignment with SUN_DIRECTION so terrain/water IBL specular doesn't pick up a second, misaligned hotspot
   },
 
   autopilot: {
@@ -124,17 +161,25 @@ export const CONFIG = {
 
   colors: {
     skyTop: 0x0c1120, // deep navy, zenith
-    sunGlow: 0xffb27a,
     // Shared by the sky dome's horizon band AND the fog color, so distant terrain melts
     // into the sky with no visible seam. Never diverge these two uses.
     fogHorizon: 0x525a70,
-    sunSprite: 0xffcf9e,
     water: 0x152036,
     terrainShore: 0x39435a,
     terrainGrass: 0x2f3a3c,
     terrainRock: 0x3a3742,
     terrainSnow: 0x6b7690,
     accent: 0xffb257,
+  },
+
+  sky: {
+    // Per-pixel sunset atmosphere on the sky dome (see sky.js installSkyGlow) — layered
+    // under the crisp sun sprite/disc (CONFIG.sun), not a replacement for it.
+    glowColor: 0xff7a33, // deep saturated warm orange, strongest right at the sun
+    glowIntensity: 0.9, // 0..~1.5, how fully the glow color replaces the base sky gradient at its peak
+    glowSpread: 6, // pow() exponent on angular distance from the sun; lower = broader glow, higher = tighter
+    horizonWarmColor: 0xffb27a, // amber tone that warms the horizon on the sun's side
+    horizonWarmStrength: 0.6, // 0..1, how strongly the horizon warms toward horizonWarmColor on the sun's side
   },
 
   water: {
