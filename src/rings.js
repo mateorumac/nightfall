@@ -152,7 +152,7 @@ export class RingCourse {
     this.bestComboRun = Math.max(this.bestComboRun, this.combo);
     this._lastPassTime = this._clockNow();
 
-    this.onScore?.(this.score, points);
+    this.onScore?.(this.score, points, this.passed);
     this.onComboIncrement?.({ combo: this.combo, multiplier: this.multiplier, points });
     if (tierRose) this.onMultiplierTierUp?.({ multiplier: this.multiplier });
   }

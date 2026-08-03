@@ -16,7 +16,7 @@ function makeCourse() {
   const scoreEvents = [];
   course.onComboIncrement = (p) => incrementEvents.push(p);
   course.onMultiplierTierUp = (p) => tierUpEvents.push(p);
-  course.onScore = (score, points) => scoreEvents.push({ score, points });
+  course.onScore = (score, points, passed) => scoreEvents.push({ score, points, passed });
 
   // Directly exercise the pass path via the public update() using a plane positioned to
   // cross ring 0's plane dead-center, repeated for each ring in the pre-seeded buffer.
@@ -48,6 +48,11 @@ function makeCourse() {
   );
   assert.equal(course.score, 1 + 2 + 2 + 2 + 3, 'score should be the sum of all points');
   assert.equal(course.bestComboRun, passes, 'bestComboRun should track the peak streak');
+  assert.deepEqual(
+    scoreEvents.map((e) => e.passed),
+    [1, 2, 3, 4, 5],
+    'onScore\'s 3rd arg should be the running total rings passed, for ring-count milestones'
+  );
 
   console.log('rings-combo: tier progression + score scaling passed');
 }
