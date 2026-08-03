@@ -174,6 +174,22 @@ export const CONFIG = {
     strayDistance: 260, // if |along| exceeds this without a crossing, discard + reseed
   },
 
+  combo: {
+    // Points awarded per ring pass = basePoints * current multiplier. Score itself is
+    // never reduced by a miss — only the streak/multiplier resets.
+    basePoints: 1,
+    // Streak length required to reach each multiplier tier: 2x at 2, 3x at 5, 4x at 9,
+    // 5x at 14. Index i's threshold grants multiplier i+2.
+    tierThresholds: [2, 5, 9, 14],
+    maxMultiplier: 5,
+    // Optional decay: break the combo if no ring is passed within `seconds`. Off by
+    // default — this is a chill flyer, exploring shouldn't cost the player their streak.
+    timeout: { enabled: false, seconds: 12 },
+    // Where the combo HUD badge renders: 'score' anchors it near the score cluster
+    // (default); 'reticle' centers it near the reticle for A/B comparison.
+    hudPlacement: 'score',
+  },
+
   environment: {
     intensity: 1.0, // scene.environmentIntensity (IBL only — the HDRI is never shown as the visible background)
     rotation: Math.PI * 0.6, // radians, Y-axis; keeps the HDRI's own baked-in sun out of alignment with SUN_DIRECTION so terrain/water IBL specular doesn't pick up a second, misaligned hotspot
