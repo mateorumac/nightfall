@@ -939,8 +939,8 @@ body {
 }
 
 .results-grid {
-  display: flex;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 30px;
   margin-bottom: 20px;
 }
@@ -948,7 +948,9 @@ body {
 .result {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 4px;
+  min-width: 0; /* let a wide value (e.g. "2.7 km") shrink instead of stretching its column */
 }
 
 .result-value {
@@ -957,6 +959,16 @@ body {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+}
+
+/* formatDistance() renders e.g. "2.7 km" -- in a monospace font a plain space renders as
+   a full fixed-width character cell, reading as a much bigger gap than a normal space
+   would. Tighten just the value/unit gap for the elements that show it. */
+#hud-distance,
+#crash-distance,
+#best-distance-value,
+#crash-best-distance-value {
+  word-spacing: -0.3em;
 }
 
 .result-label {
