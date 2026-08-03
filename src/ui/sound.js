@@ -93,13 +93,22 @@ export class SoundEngine {
     this._noise({ duration: 0.28, gain: 0.06, filterFreq: 2200 });
   }
 
-  playRingPass() {
-    this._tone({ freq: 880, duration: 0.14, type: 'sine', gain: 0.12 });
-    this._tone({ freq: 1320, duration: 0.18, type: 'sine', gain: 0.08, delay: 0.03 });
+  /** tier: current multiplier (1..CONFIG.combo.maxMultiplier). Pitch rises with the
+   *  combo so a hot streak audibly feels hot. */
+  playRingPass(tier = 1) {
+    const pitchScale = 1 + (Math.max(1, tier) - 1) * 0.12;
+    this._tone({ freq: 880 * pitchScale, duration: 0.14, type: 'sine', gain: 0.12 });
+    this._tone({ freq: 1320 * pitchScale, duration: 0.18, type: 'sine', gain: 0.08, delay: 0.03 });
   }
 
   playMiss() {
     this._tone({ freq: 220, freqEnd: 140, duration: 0.16, type: 'square', gain: 0.06 });
+  }
+
+  /** Short, non-harsh downward tone for losing a combo streak -- distinct from playMiss
+   *  (a missed ring), since a break can also come from a red ring later. */
+  playComboBreak() {
+    this._tone({ freq: 340, freqEnd: 160, duration: 0.22, type: 'triangle', gain: 0.08 });
   }
 
   playCrash() {
