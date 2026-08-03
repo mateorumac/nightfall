@@ -3,6 +3,11 @@ import { Hud } from './hud.js';
 import { Menu } from './menu.js';
 import { GameOver } from './gameover.js';
 import { Pause } from './pause.js';
+import { CONFIG } from '../config.js';
+import { MilestoneTracker } from '../milestones.js';
+import { getBestScore } from './bestScore.js';
+import { getBestCombo } from './bestCombo.js';
+import { getBestDistance } from './bestDistance.js';
 
 export class UI {
   constructor() {
@@ -11,6 +16,14 @@ export class UI {
     this.menu = new Menu(this.sound);
     this.gameOver = new GameOver(this.sound);
     this.pauseScreen = new Pause(this.sound);
+
+    // Ring-count/distance thresholds and mid-run "new best" callouts. Owned here (not
+    // FlightScene, which stays framework/UI-agnostic) since checking a new best needs
+    // the localStorage-backed best* values this layer already touches.
+    this.milestones = new MilestoneTracker(CONFIG);
+    this._bestAtRunStart = { score: 0, combo: 0, distance: 0 };
+    /** Assignable hook for future features, e.g. milestoneReached('rings', 50). */
+    this.onMilestoneReached = null;
 
     this._setupMuteToggle();
     this._setupAudioUnlock();
@@ -42,6 +55,13 @@ export class UI {
     this.hud.reset();
     this.hud.show();
     this.sound.startAmbient();
+
+    this.milestones.reset();
+    this._bestAtRunStart = {
+      score: getBestScore(),
+      combo: getBestCombo().streak,
+      distance: getBestDistance(),
+    };
   }
 
   showCrash(result) {
@@ -74,14 +94,44 @@ export class UI {
 
   updateStats(stats) {
     this.hud.updateStats(stats);
+
+    for (const threshold of this.milestones.checkDistance(stats.distance)) {
+      this._fireMilestone('distance', threshold, `${threshold / 1000} KM`);
+    }
+    if (this.milestones.checkNewBest('distance', stats.distance, this._bestAtRunStart.distance)) {
+      this._fireMilestone('newBestDistance', stats.distance, 'NEW BEST!', 'newBest');
+    }
   }
 
-  ringPass(points) {
+  ringPass(score, points, passed) {
     this.hud.ringPass(points);
+
+    for (const threshold of this.milestones.checkRings(passed)) {
+      this._fireMilestone('rings', threshold, `${threshold} RINGS`);
+    }
+    if (this.milestones.checkNewBest('score', score, this._bestAtRunStart.score)) {
+      this._fireMilestone('newBestScore', score, 'NEW BEST!', 'newBest');
+    }
   }
 
   comboIncrement(payload) {
     this.hud.comboIncrement(payload);
+
+    if (this.milestones.checkNewBest('combo', payload.combo, this._bestAtRunStart.combo)) {
+      this._fireMilestone('newBestCombo', payload.combo, 'NEW BEST!', 'newBest');
+    }
+  }
+
+  /** Queues the on-screen toast + plays the matching sound, then reports through the
+   *  public hook. `variant` is 'newBest' for a distinct, brighter callout, else default. */
+  _fireMilestone(type, value, text, variant = 'default') {
+    this.hud.showMilestoneToast(text, variant);
+    if (variant === 'newBest') {
+      this.sound.playNewBest();
+    } else {
+      this.sound.playMilestone();
+    }
+    this.onMilestoneReached?.(type, value);
   }
 
   comboBreak(payload) {

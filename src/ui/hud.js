@@ -1,10 +1,11 @@
-import { formatTime } from './format.js';
+import { formatTime, formatDistance } from './format.js';
 import { CONFIG } from '../config.js';
 
 const SPEED_MAX = 130;
 const ALTITUDE_GAUGE_MAX = 260;
 const LOCK_RADIUS = 0.14; // NDC distance under which the reticle "locks" onto the next ring
 const EDGE_MARGIN = 48; // px kept clear at the frame edge for the off-screen chevron
+const MILESTONE_TOAST_HOLD_MS = 1400; // matches the milestone-toast-pop CSS animation duration
 
 function clampToEdge(dirX, dirY, halfW, halfH) {
   if (dirX === 0 && dirY === 0) return { x: halfW, y: 0 };
@@ -32,11 +33,18 @@ export class Hud {
     this.scoreEl = document.getElementById('hud-score');
     this.scoreStatEl = document.getElementById('stat-score');
     this.timeEl = document.getElementById('hud-time');
+    this.distanceEl = document.getElementById('hud-distance');
 
     this.comboBadge = document.getElementById('combo-badge');
     this.comboMultEl = document.getElementById('combo-mult');
     this.comboStreakEl = document.getElementById('combo-streak');
     this.comboBadge.dataset.placement = CONFIG.combo.hudPlacement === 'reticle' ? 'reticle' : 'score';
+
+    this.milestoneToast = document.getElementById('milestone-toast');
+    this.milestoneToastTextEl = document.getElementById('milestone-toast-text');
+    this._toastQueue = [];
+    this._toastShowing = false;
+    this._toastTimeoutId = null;
 
     this._displayedScore = 0;
     this._scoreTarget = 0;
@@ -65,6 +73,7 @@ export class Hud {
     this._scoreTarget = 0;
     this.scoreEl.textContent = '0';
     this.timeEl.textContent = '0:00';
+    this.distanceEl.textContent = formatDistance(0, CONFIG.distance);
     this._locked = false;
     this.reticle.classList.remove('locked');
 
@@ -72,9 +81,15 @@ export class Hud {
     this.comboBadge.dataset.tier = '0';
     this.comboMultEl.textContent = 'x1';
     this.comboStreakEl.textContent = '0 combo';
+
+    this._toastQueue.length = 0;
+    this._toastShowing = false;
+    if (this._toastTimeoutId) window.clearTimeout(this._toastTimeoutId);
+    this._toastTimeoutId = null;
+    this.milestoneToast.classList.remove('show', 'new-best');
   }
 
-  updateStats({ speed, altitude, score, time, nextRing }) {
+  updateStats({ speed, altitude, score, time, distance, nextRing }) {
     this.speedEl.textContent = Math.round(speed).toString();
     this.speedFillEl.style.setProperty('--fill', Math.min(speed / SPEED_MAX, 1).toFixed(3));
 
@@ -82,6 +97,7 @@ export class Hud {
     this.altitudeFillEl.style.setProperty('--fill', Math.min(altitude / ALTITUDE_GAUGE_MAX, 1).toFixed(3));
 
     this.timeEl.textContent = formatTime(time);
+    this.distanceEl.textContent = formatDistance(distance, CONFIG.distance);
 
     this._tweenScoreTo(score);
     this._updateReticleAndIndicator(nextRing);
@@ -203,6 +219,34 @@ export class Hud {
     void this.scoreStatEl.offsetWidth;
     this.scoreStatEl.classList.add('miss');
     this.sound?.playMiss();
+  }
+
+  /** Queues a brief milestone flourish (ring/distance threshold or a new-best callout).
+   *  Shown one at a time -- if one is already on screen, this one waits its turn instead
+   *  of stacking or interrupting it. */
+  showMilestoneToast(text, variant = 'default') {
+    this._toastQueue.push({ text, variant });
+    this._drainToastQueue();
+  }
+
+  _drainToastQueue() {
+    if (this._toastShowing || this._toastQueue.length === 0) return;
+    this._toastShowing = true;
+    const { text, variant } = this._toastQueue.shift();
+
+    this.milestoneToastTextEl.textContent = text;
+    this.milestoneToast.classList.toggle('new-best', variant === 'newBest');
+
+    this.milestoneToast.classList.remove('show');
+    void this.milestoneToast.offsetWidth;
+    this.milestoneToast.classList.add('show');
+
+    this._toastTimeoutId = window.setTimeout(() => {
+      this.milestoneToast.classList.remove('show');
+      this._toastShowing = false;
+      this._toastTimeoutId = null;
+      this._drainToastQueue();
+    }, MILESTONE_TOAST_HOLD_MS);
   }
 
   altitudeDanger(severity) {

@@ -6,7 +6,7 @@ const ui = new UI();
 
 const scene = new FlightScene(container, {
   onStats: (stats) => ui.updateStats(stats),
-  onRingPass: (score, points) => ui.ringPass(points),
+  onRingPass: (score, points, passed) => ui.ringPass(score, points, passed),
   onMiss: () => ui.miss(),
   onComboIncrement: (payload) => ui.comboIncrement(payload),
   onComboBreak: (payload) => ui.comboBreak(payload),
