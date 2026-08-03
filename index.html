@@ -54,11 +54,19 @@
             <span class="stat-value" id="hud-time">0:00</span>
             <span class="stat-label">Time</span>
           </div>
+          <div class="stat" id="stat-distance">
+            <span class="stat-value" id="hud-distance">0 m</span>
+            <span class="stat-label">Distance</span>
+          </div>
         </div>
 
         <div class="combo-badge" id="combo-badge" data-placement="score" data-tier="0" aria-hidden="true">
           <span class="combo-mult" id="combo-mult">x1</span>
           <span class="combo-streak" id="combo-streak">0 combo</span>
+        </div>
+
+        <div class="milestone-toast" id="milestone-toast" aria-hidden="true">
+          <span id="milestone-toast-text"></span>
         </div>
 
         <div id="danger-warning" class="danger-warning" hidden>Pull Up</div>
@@ -101,7 +109,8 @@
             <span>Take Off</span>
           </button>
           <p id="best-score" class="best-score" hidden>Best&nbsp;<span id="best-score-value">0</span></p>
-          <p id="best-combo" class="best-combo-line" hidden>Best Combo&nbsp;<span id="best-combo-value">x1 · 0</span></p>
+          <p id="best-combo" class="best-stat-line" hidden>Best Combo&nbsp;<span id="best-combo-value">x1 · 0</span></p>
+          <p id="best-distance" class="best-stat-line" hidden>Best Distance&nbsp;<span id="best-distance-value">0 m</span></p>
         </div>
 
         <div class="controls-footer">
@@ -137,12 +146,20 @@
               <span class="result-value" id="crash-time">0:00</span>
               <span class="result-label">Time</span>
             </div>
+            <div class="result">
+              <span class="result-value" id="crash-distance">0 m</span>
+              <span class="result-label">Distance</span>
+            </div>
           </div>
           <div class="crash-achievements">
             <p id="new-best" class="achievement" hidden><span class="achievement-tag">New Best</span></p>
             <p id="crash-best-combo" class="achievement" hidden>
               <span class="achievement-label">Best Combo</span>
               <span class="achievement-value" id="crash-best-combo-value">x1 · 0</span>
+            </p>
+            <p id="crash-best-distance" class="achievement" hidden>
+              <span class="achievement-label">Best Distance</span>
+              <span class="achievement-value" id="crash-best-distance-value">0 m</span>
             </p>
           </div>
           <div class="crash-actions">

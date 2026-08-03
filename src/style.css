@@ -528,6 +528,48 @@ body {
   100% { transform: scale(1) rotate(0deg); filter: saturate(1) brightness(1); opacity: 1; }
 }
 
+/* ---------- Milestone toast ---------- */
+/* Positioned above .danger-warning (top: 34%) so the two can never visually collide. */
+
+.milestone-toast {
+  position: absolute;
+  top: 20%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.milestone-toast span {
+  display: inline-block;
+  opacity: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(1.4rem, 3.4vw, 2rem);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent);
+  text-shadow: 0 0 22px var(--accent-glow);
+}
+
+.milestone-toast.show span {
+  animation: milestone-toast-pop 1.4s var(--ease-out);
+}
+
+@keyframes milestone-toast-pop {
+  0% { opacity: 0; transform: scale(0.7); }
+  15% { opacity: 1; transform: scale(1.15); }
+  25% { transform: scale(1); }
+  75% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1) translateY(-16px); }
+}
+
+/* Distinct, brighter variant for beating a stored best mid-run. */
+.milestone-toast.new-best span {
+  color: var(--accent2);
+  text-shadow: 0 0 28px var(--accent2-glow), 0 0 14px var(--accent-glow);
+}
+
 .danger-warning {
   position: absolute;
   top: 34%;
@@ -738,7 +780,7 @@ body {
 }
 
 .best-score,
-.best-combo-line {
+.best-stat-line {
   margin: 4px 0 0;
   font-family: var(--font-mono);
   font-size: 14px;
@@ -750,13 +792,15 @@ body {
 }
 
 .best-score[hidden],
-.best-combo-line[hidden] {
+.best-stat-line[hidden] {
   display: none;
 }
 
 #best-score-value,
 #best-combo-value,
-#crash-best-combo-value {
+#best-distance-value,
+#crash-best-combo-value,
+#crash-best-distance-value {
   color: var(--accent);
   font-weight: 600;
 }
@@ -1091,6 +1135,10 @@ body {
     opacity: 1;
     animation: none;
   }
+  .milestone-toast.show span {
+    animation: none;
+    opacity: 1;
+  }
   .ring-pop {
     animation: none;
     opacity: 0;
@@ -1110,6 +1158,9 @@ body {
   }
   .stat-value {
     font-size: 17px;
+  }
+  .stat {
+    min-width: 46px;
   }
   #hud-objectives {
     right: max(64px, calc(env(safe-area-inset-right) + 52px));
