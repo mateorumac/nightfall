@@ -399,14 +399,14 @@ body {
   100% { transform: scale(1); }
 }
 
-#stat-score.miss {
-  animation: miss-flash 380ms ease-out;
+#stat-score.miss .stat-value {
+  animation: miss-flash 420ms var(--ease-out);
 }
 
 @keyframes miss-flash {
-  0% { box-shadow: 0 0 0 0 var(--danger-glow); }
-  30% { box-shadow: 0 0 0 3px var(--danger-glow); }
-  100% { box-shadow: 0 0 0 0 transparent; }
+  0% { color: var(--accent); text-shadow: 0 0 14px var(--accent-glow); transform: scale(1); }
+  35% { color: var(--danger); text-shadow: 0 0 22px var(--danger-glow); transform: scale(0.88); }
+  100% { color: var(--accent); text-shadow: 0 0 14px var(--accent-glow); transform: scale(1); }
 }
 
 .ring-pop {
@@ -924,25 +924,76 @@ body {
   color: var(--text-dim);
 }
 
-.new-best {
-  margin: 0 0 24px;
+.crash-achievements {
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Only reserve vertical space for this row when it actually has something to show --
+   otherwise a run with no new records would leave an empty gap between the results
+   grid and the action buttons. */
+.crash-achievements:has(.achievement:not([hidden])) {
+  margin: 4px 0 26px;
+}
+
+.achievement {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 178, 87, 0.3);
+  background: rgba(255, 178, 87, 0.08);
+  opacity: 0;
+  animation: achievement-enter var(--t-med) var(--ease-out) 200ms forwards;
+}
+
+.achievement[hidden] {
+  display: none;
+}
+
+.achievement-tag {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 16px;
+  font-size: 13px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--accent);
-  text-shadow: 0 0 20px var(--accent-glow);
-  animation: new-best-glow 1.4s ease-in-out infinite;
+  text-shadow: 0 0 16px var(--accent-glow);
+  animation: new-best-glow 1.6s ease-in-out infinite 500ms;
 }
 
-.new-best[hidden] {
-  display: none;
+.achievement-label {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.achievement-value {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+@keyframes achievement-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 @keyframes new-best-glow {
   0%, 100% { text-shadow: 0 0 14px var(--accent-glow); }
-  50% { text-shadow: 0 0 30px var(--accent-glow); }
+  50% { text-shadow: 0 0 26px var(--accent-glow); }
 }
 
 .crash-actions {
@@ -1024,8 +1075,9 @@ body {
     letter-spacing: 0.02em;
   }
   #stat-score.pop .stat-value,
+  #stat-score.miss .stat-value,
   .reticle.locked,
-  .new-best,
+  .achievement-tag,
   #danger-vignette,
   .danger-warning,
   .combo-badge.pop .combo-mult,
@@ -1034,6 +1086,10 @@ body {
   }
   .combo-mult {
     animation: none !important;
+  }
+  .achievement {
+    opacity: 1;
+    animation: none;
   }
   .ring-pop {
     animation: none;
@@ -1064,6 +1120,9 @@ body {
   }
   .results-grid {
     gap: 18px;
+  }
+  .crash-achievements {
+    gap: 8px;
   }
   .signature {
     right: 14px;

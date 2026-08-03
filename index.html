@@ -138,8 +138,13 @@
               <span class="result-label">Time</span>
             </div>
           </div>
-          <p id="new-best" class="new-best" hidden>New Best</p>
-          <p id="crash-best-combo" class="best-combo-line" hidden>Best Combo&nbsp;<span id="crash-best-combo-value">x1 · 0</span></p>
+          <div class="crash-achievements">
+            <p id="new-best" class="achievement" hidden><span class="achievement-tag">New Best</span></p>
+            <p id="crash-best-combo" class="achievement" hidden>
+              <span class="achievement-label">Best Combo</span>
+              <span class="achievement-value" id="crash-best-combo-value">x1 · 0</span>
+            </p>
+          </div>
           <div class="crash-actions">
             <button id="retry-btn" class="btn btn-primary" aria-label="Reset and fly again">Fly Again</button>
             <button id="menu-btn" class="btn btn-secondary" aria-label="Return to menu">Menu</button>
