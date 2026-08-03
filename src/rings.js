@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { terrainHeight } from './terrain.js';
+import { multiplierForCombo } from './comboMath.js';
 
 const R = CONFIG.rings;
 
@@ -58,6 +59,9 @@ export class RingCourse {
     this.courseHeading = 0;
     this.onScore = null;
     this.onMiss = null;
+    this.onComboIncrement = null;
+    this.onComboBreak = null;
+    this.onMultiplierTierUp = null;
     this.reset(new THREE.Vector3(0, 140, 0), 0);
   }
 
@@ -67,6 +71,10 @@ export class RingCourse {
 
     this.score = 0;
     this.passed = 0;
+    this.combo = 0;
+    this.multiplier = 1;
+    this.bestComboRun = 0;
+    this._lastPassTime = this._clockNow();
     this.courseHeading = startHeading;
     this.cursor.copy(startPosition);
     this.cursor.y = 0;
@@ -78,6 +86,10 @@ export class RingCourse {
   restartRun() {
     this.score = 0;
     this.passed = 0;
+    this.combo = 0;
+    this.multiplier = 1;
+    this.bestComboRun = 0;
+    this._lastPassTime = this._clockNow();
   }
 
   _spawnNext() {
@@ -108,18 +120,71 @@ export class RingCourse {
     if (prevAlong < 0 && along >= 0) {
       const lateral = toPlane.clone().addScaledVector(ring.axis, -along).length();
       if (lateral < R.radius) {
-        this.score += 1;
-        this.passed += 1;
-        this.onScore?.(this.score);
+        this._passRing();
       } else {
-        this.onMiss?.();
+        this._missRing();
       }
       this._advance();
     } else if (Math.abs(along) > R.strayDistance) {
+      // Player strayed/turned away without ever crossing this ring's plane -- it's
+      // abandoned, not resolved. Counts as a miss (breaks the combo) same as flying
+      // through off-center, otherwise a player could dodge a combo break just by veering
+      // away instead of flying through. Only the front, in-progress ring counts as
+      // "attempted" -- the rest of the discarded buffer never was.
+      this._missRing();
       this._reseedAhead(planePosition);
     } else {
       ring._prevAlong = along;
     }
+
+    this._updateComboTimeout();
+  }
+
+  _passRing() {
+    this.combo += 1;
+    const newMultiplier = multiplierForCombo(this.combo, CONFIG.combo);
+    const tierRose = newMultiplier > this.multiplier;
+    this.multiplier = newMultiplier;
+
+    const points = CONFIG.combo.basePoints * this.multiplier;
+    this.score += points;
+    this.passed += 1;
+    this.bestComboRun = Math.max(this.bestComboRun, this.combo);
+    this._lastPassTime = this._clockNow();
+
+    this.onScore?.(this.score, points);
+    this.onComboIncrement?.({ combo: this.combo, multiplier: this.multiplier, points });
+    if (tierRose) this.onMultiplierTierUp?.({ multiplier: this.multiplier });
+  }
+
+  _missRing() {
+    this.onMiss?.();
+    this.breakCombo('miss');
+  }
+
+  /** Public so future red/special rings can break the combo directly. No-ops at zero
+   *  combo so an already-broken streak doesn't fire redundant break events/sounds. */
+  breakCombo(reason) {
+    if (this.combo === 0) return;
+    const brokenCombo = this.combo;
+    const brokenMultiplier = this.multiplier;
+    this.combo = 0;
+    this.multiplier = 1;
+    this.onComboBreak?.({ reason, brokenCombo, brokenMultiplier });
+  }
+
+  /** Dormant unless CONFIG.combo.timeout.enabled -- decays the combo if no ring has been
+   *  passed within timeout.seconds, so a chill exploring player isn't punished by default. */
+  _updateComboTimeout() {
+    const T = CONFIG.combo.timeout;
+    if (!T.enabled || this.combo === 0) return;
+    if (this._clockNow() - this._lastPassTime > T.seconds * 1000) {
+      this.breakCombo('timeout');
+    }
+  }
+
+  _clockNow() {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now();
   }
 
   _advance() {
