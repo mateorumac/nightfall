@@ -111,6 +111,21 @@ export class SoundEngine {
     this._tone({ freq: 340, freqEnd: 160, duration: 0.22, type: 'triangle', gain: 0.08 });
   }
 
+  /** Light celebratory chime for a ring-count or distance milestone -- a quick two-note
+   *  rise, deliberately smaller than playNewBest() so a genuine new best still stands out. */
+  playMilestone() {
+    this._tone({ freq: 660, duration: 0.12, type: 'triangle', gain: 0.1 });
+    this._tone({ freq: 990, duration: 0.16, type: 'triangle', gain: 0.09, delay: 0.09 });
+  }
+
+  /** Bigger, more triumphant three-note ascending arpeggio for beating a stored best
+   *  (score/combo/distance) mid-run -- distinct from the lighter playMilestone(). */
+  playNewBest() {
+    this._tone({ freq: 660, duration: 0.1, type: 'sine', gain: 0.12 });
+    this._tone({ freq: 880, duration: 0.12, type: 'sine', gain: 0.12, delay: 0.08 });
+    this._tone({ freq: 1320, duration: 0.22, type: 'sine', gain: 0.13, delay: 0.16 });
+  }
+
   playCrash() {
     this._noise({ duration: 0.5, gain: 0.28, filterFreq: 400 });
     this._tone({ freq: 110, freqEnd: 40, duration: 0.6, type: 'sawtooth', gain: 0.16 });

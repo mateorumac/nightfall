@@ -52,6 +52,8 @@ export class FlightScene {
     this._rafId = null;
     this._lastTime = 0;
     this.flightTime = 0;
+    this.distance = 0;
+    this._prevDistancePos = new THREE.Vector2();
 
     this._onResize = this._onResize.bind(this);
     this._onVisibility = this._onVisibility.bind(this);
@@ -106,8 +108,8 @@ export class FlightScene {
     // The ring course keeps spawning/scoring even during the autopilot intro cinematic
     // (so it stays populated ahead of the plane); gate the juice callbacks to real play
     // so ring-pass/miss SFX and HUD pops don't fire while the player is on the start screen.
-    this.ringCourse.onScore = (score, points) => {
-      if (this.state === 'playing') this.callbacks.onRingPass(score, points);
+    this.ringCourse.onScore = (score, points, passed) => {
+      if (this.state === 'playing') this.callbacks.onRingPass(score, points, passed);
     };
     this.ringCourse.onMiss = () => {
       if (this.state === 'playing') this.callbacks.onMiss();
@@ -181,6 +183,7 @@ export class FlightScene {
     this.ringCourse.restartRun();
     this.input.reset();
     this.flightTime = 0;
+    this._resetDistance();
     this.state = 'playing';
   }
 
@@ -209,6 +212,7 @@ export class FlightScene {
     this.ringCourse.reset(this.aircraft.position, START_HEADING);
     this.input.reset();
     this.flightTime = 0;
+    this._resetDistance();
     this.state = 'playing';
   }
 
@@ -218,7 +222,17 @@ export class FlightScene {
     this.ringCourse.reset(this.aircraft.position, START_HEADING);
     this.input.reset();
     this.flightTime = 0;
+    this._resetDistance();
     this.state = 'intro';
+  }
+
+  /** Zeroes the distance tally and re-anchors the horizontal-travel tracker to the
+   *  aircraft's current position, so the next frame's delta isn't measured from stale
+   *  (or origin) coordinates -- matters most for takeOff(), which deliberately doesn't
+   *  reset the aircraft's transform. */
+  _resetDistance() {
+    this.distance = 0;
+    this._prevDistancePos.set(this.aircraft.position.x, this.aircraft.position.z);
   }
 
   _onResize() {
@@ -275,6 +289,12 @@ export class FlightScene {
       const crashed = this.aircraft.update(dt, control);
       this.ringCourse.update(this.aircraft.position);
       this.flightTime += dt;
+      // Horizontal-only (ignores altitude change) running total of ground covered this
+      // run -- its own independent stat, never fed into score.
+      const dx = this.aircraft.position.x - this._prevDistancePos.x;
+      const dz = this.aircraft.position.z - this._prevDistancePos.y;
+      this.distance += Math.hypot(dx, dz);
+      this._prevDistancePos.set(this.aircraft.position.x, this.aircraft.position.z);
       if (crashed) {
         this.state = 'crashed';
         this.callbacks.onCrash({
@@ -282,6 +302,7 @@ export class FlightScene {
           rings: this.ringCourse.passed,
           time: this.flightTime,
           bestCombo: this.ringCourse.bestComboRun,
+          distance: this.distance,
         });
       }
     } else {
@@ -302,6 +323,7 @@ export class FlightScene {
         score: this.ringCourse.score,
         rings: this.ringCourse.passed,
         time: this.flightTime,
+        distance: this.distance,
         nextRing: this._projectNextRing(),
       });
       this._updateAltitudeDanger(altitude);
