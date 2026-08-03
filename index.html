@@ -56,6 +56,11 @@
           </div>
         </div>
 
+        <div class="combo-badge" id="combo-badge" data-placement="score" data-tier="0" aria-hidden="true">
+          <span class="combo-mult" id="combo-mult">x1</span>
+          <span class="combo-streak" id="combo-streak">0 combo</span>
+        </div>
+
         <div id="danger-warning" class="danger-warning" hidden>Pull Up</div>
       </div>
 
@@ -96,6 +101,7 @@
             <span>Take Off</span>
           </button>
           <p id="best-score" class="best-score" hidden>Best&nbsp;<span id="best-score-value">0</span></p>
+          <p id="best-combo" class="best-combo-line" hidden>Best Combo&nbsp;<span id="best-combo-value">x1 · 0</span></p>
         </div>
 
         <div class="controls-footer">
@@ -133,6 +139,7 @@
             </div>
           </div>
           <p id="new-best" class="new-best" hidden>New Best</p>
+          <p id="crash-best-combo" class="best-combo-line" hidden>Best Combo&nbsp;<span id="crash-best-combo-value">x1 · 0</span></p>
           <div class="crash-actions">
             <button id="retry-btn" class="btn btn-primary" aria-label="Reset and fly again">Fly Again</button>
             <button id="menu-btn" class="btn btn-secondary" aria-label="Return to menu">Menu</button>

@@ -428,6 +428,106 @@ body {
   100% { opacity: 0; transform: translate(-50%, -90px) scale(1); }
 }
 
+/* ---------- Combo badge ---------- */
+
+.combo-badge {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.combo-badge.visible {
+  opacity: 1;
+}
+
+.combo-badge[data-placement='score'] {
+  top: calc(max(20px, env(safe-area-inset-top)) + 78px);
+  right: max(72px, calc(env(safe-area-inset-right) + 60px));
+  align-items: flex-end;
+}
+
+.combo-badge[data-placement='reticle'] {
+  left: 50%;
+  top: calc(50% + 64px);
+  transform: translateX(-50%);
+  align-items: center;
+}
+
+.combo-mult {
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--accent);
+  text-shadow: 0 0 12px var(--accent-glow);
+}
+
+.combo-streak {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+  color: var(--text-dim);
+}
+
+/* Tier escalation: data-tier is (multiplier - 1), 0..4 for 1x..5x. Warmer, stronger glow,
+   and (from tier 2 up) a subtle brightness pulse whose speed increases with the tier, so a
+   high combo visibly reads as "hot". */
+.combo-badge[data-tier='1'] .combo-mult {
+  color: #ffcf7a;
+  text-shadow: 0 0 16px var(--accent-glow);
+}
+
+.combo-badge[data-tier='2'] .combo-mult {
+  color: #ffb257;
+  text-shadow: 0 0 20px var(--accent-glow), 0 0 8px var(--accent2-glow);
+  animation: combo-pulse 1.4s ease-in-out infinite;
+}
+
+.combo-badge[data-tier='3'] .combo-mult {
+  color: #ff9d4d;
+  text-shadow: 0 0 26px var(--accent-glow), 0 0 10px var(--accent2-glow);
+  animation: combo-pulse 1.1s ease-in-out infinite;
+}
+
+.combo-badge[data-tier='4'] .combo-mult {
+  color: #ff8a3d;
+  text-shadow: 0 0 32px var(--accent-glow), 0 0 14px var(--accent2-glow);
+  animation: combo-pulse 0.85s ease-in-out infinite;
+}
+
+@keyframes combo-pulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.4); }
+}
+
+.combo-badge.pop .combo-mult {
+  animation: combo-pop var(--t-fast) var(--ease-out);
+}
+
+@keyframes combo-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.4); }
+  100% { transform: scale(1); }
+}
+
+.combo-badge.break {
+  animation: combo-break 480ms ease-out;
+}
+
+@keyframes combo-break {
+  0% { transform: scale(1); filter: saturate(1) brightness(1); }
+  25% { transform: scale(1.15) rotate(-2deg); filter: saturate(0.3) brightness(1.6); }
+  60% { transform: scale(0.85) rotate(1deg); filter: saturate(0) brightness(0.8); opacity: 0.5; }
+  100% { transform: scale(1) rotate(0deg); filter: saturate(1) brightness(1); opacity: 1; }
+}
+
 .danger-warning {
   position: absolute;
   top: 34%;
@@ -637,7 +737,8 @@ body {
   animation: fade-up var(--t-med) var(--ease-out) 540ms forwards;
 }
 
-.best-score {
+.best-score,
+.best-combo-line {
   margin: 4px 0 0;
   font-family: var(--font-mono);
   font-size: 14px;
@@ -648,11 +749,14 @@ body {
   animation: fade-up var(--t-med) var(--ease-out) 640ms forwards;
 }
 
-.best-score[hidden] {
+.best-score[hidden],
+.best-combo-line[hidden] {
   display: none;
 }
 
-#best-score-value {
+#best-score-value,
+#best-combo-value,
+#crash-best-combo-value {
   color: var(--accent);
   font-weight: 600;
 }
@@ -923,8 +1027,13 @@ body {
   .reticle.locked,
   .new-best,
   #danger-vignette,
-  .danger-warning {
+  .danger-warning,
+  .combo-badge.pop .combo-mult,
+  .combo-badge.break {
     animation: none;
+  }
+  .combo-mult {
+    animation: none !important;
   }
   .ring-pop {
     animation: none;
