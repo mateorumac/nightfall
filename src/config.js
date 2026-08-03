@@ -190,6 +190,16 @@ export const CONFIG = {
     hudPlacement: 'score',
   },
 
+  distance: {
+    unit: 'm', // base unit label for values below kmThreshold
+    kmThreshold: 1000, // meters at which the HUD/format rolls over to "X.X km"
+  },
+
+  milestones: {
+    ringThresholds: [10, 25, 50, 100],
+    distanceThresholds: [1000, 5000, 10000], // meters: 1 km, 5 km, 10 km
+  },
+
   environment: {
     intensity: 1.0, // scene.environmentIntensity (IBL only — the HDRI is never shown as the visible background)
     rotation: Math.PI * 0.6, // radians, Y-axis; keeps the HDRI's own baked-in sun out of alignment with SUN_DIRECTION so terrain/water IBL specular doesn't pick up a second, misaligned hotspot
