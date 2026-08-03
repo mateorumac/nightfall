@@ -1,6 +1,7 @@
-import { formatTime } from './format.js';
+import { formatTime, formatDistance } from './format.js';
 import { submitScore } from './bestScore.js';
 import { getBestCombo, submitCombo } from './bestCombo.js';
+import { getBestDistance, submitDistance } from './bestDistance.js';
 import { multiplierForCombo } from '../comboMath.js';
 import { CONFIG } from '../config.js';
 
@@ -14,9 +15,12 @@ export class GameOver {
     this.menuBtn = document.getElementById('menu-btn');
     this.scoreEl = document.getElementById('crash-score');
     this.timeEl = document.getElementById('crash-time');
+    this.distanceEl = document.getElementById('crash-distance');
     this.newBestEl = document.getElementById('new-best');
     this.bestComboEl = document.getElementById('crash-best-combo');
     this.bestComboValueEl = document.getElementById('crash-best-combo-value');
+    this.bestDistanceEl = document.getElementById('crash-best-distance');
+    this.bestDistanceValueEl = document.getElementById('crash-best-distance-value');
 
     this.retryBtn.addEventListener('mouseenter', () => this.sound?.playHover());
     this.menuBtn.addEventListener('mouseenter', () => this.sound?.playHover());
@@ -38,9 +42,10 @@ export class GameOver {
     this.menuBtn.addEventListener('click', this._menuHandler);
   }
 
-  show({ score, time, bestCombo = 0 }) {
+  show({ score, time, bestCombo = 0, distance = 0 }) {
     this.scoreEl.textContent = String(score);
     this.timeEl.textContent = formatTime(time);
+    this.distanceEl.textContent = formatDistance(distance, CONFIG.distance);
 
     const isNewBest = submitScore(score);
     this.newBestEl.hidden = !isNewBest;
@@ -52,6 +57,15 @@ export class GameOver {
       this.bestComboEl.hidden = false;
     } else {
       this.bestComboEl.hidden = true;
+    }
+
+    submitDistance(distance);
+    const persistedBestDistance = getBestDistance();
+    if (persistedBestDistance > 0) {
+      this.bestDistanceValueEl.textContent = formatDistance(persistedBestDistance, CONFIG.distance);
+      this.bestDistanceEl.hidden = false;
+    } else {
+      this.bestDistanceEl.hidden = true;
     }
 
     this.crash.hidden = false;

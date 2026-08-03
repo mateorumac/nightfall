@@ -1,5 +1,8 @@
 import { getBestScore } from './bestScore.js';
 import { getBestCombo } from './bestCombo.js';
+import { getBestDistance } from './bestDistance.js';
+import { formatDistance } from './format.js';
+import { CONFIG } from '../config.js';
 
 export class Menu {
   constructor(sound) {
@@ -10,6 +13,8 @@ export class Menu {
     this.bestScoreValueEl = document.getElementById('best-score-value');
     this.bestComboEl = document.getElementById('best-combo');
     this.bestComboValueEl = document.getElementById('best-combo-value');
+    this.bestDistanceEl = document.getElementById('best-distance');
+    this.bestDistanceValueEl = document.getElementById('best-distance-value');
 
     this.startBtn.addEventListener('mouseenter', () => this.sound?.playHover());
   }
@@ -38,6 +43,14 @@ export class Menu {
       this.bestComboEl.hidden = false;
     } else {
       this.bestComboEl.hidden = true;
+    }
+
+    const bestDistance = getBestDistance();
+    if (bestDistance > 0) {
+      this.bestDistanceValueEl.textContent = formatDistance(bestDistance, CONFIG.distance);
+      this.bestDistanceEl.hidden = false;
+    } else {
+      this.bestDistanceEl.hidden = true;
     }
 
     this.intro.hidden = false;
