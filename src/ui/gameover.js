@@ -1,5 +1,8 @@
 import { formatTime } from './format.js';
 import { submitScore } from './bestScore.js';
+import { getBestCombo, submitCombo } from './bestCombo.js';
+import { multiplierForCombo } from '../comboMath.js';
+import { CONFIG } from '../config.js';
 
 export class GameOver {
   constructor(sound) {
@@ -12,6 +15,8 @@ export class GameOver {
     this.scoreEl = document.getElementById('crash-score');
     this.timeEl = document.getElementById('crash-time');
     this.newBestEl = document.getElementById('new-best');
+    this.bestComboEl = document.getElementById('crash-best-combo');
+    this.bestComboValueEl = document.getElementById('crash-best-combo-value');
 
     this.retryBtn.addEventListener('mouseenter', () => this.sound?.playHover());
     this.menuBtn.addEventListener('mouseenter', () => this.sound?.playHover());
@@ -33,12 +38,21 @@ export class GameOver {
     this.menuBtn.addEventListener('click', this._menuHandler);
   }
 
-  show({ score, time }) {
+  show({ score, time, bestCombo = 0 }) {
     this.scoreEl.textContent = String(score);
     this.timeEl.textContent = formatTime(time);
 
     const isNewBest = submitScore(score);
     this.newBestEl.hidden = !isNewBest;
+
+    submitCombo(bestCombo, multiplierForCombo(bestCombo, CONFIG.combo));
+    const persistedBestCombo = getBestCombo();
+    if (persistedBestCombo.streak > 0) {
+      this.bestComboValueEl.textContent = `x${persistedBestCombo.multiplier} · ${persistedBestCombo.streak}`;
+      this.bestComboEl.hidden = false;
+    } else {
+      this.bestComboEl.hidden = true;
+    }
 
     this.crash.hidden = false;
     this.crash.classList.remove('leaving');

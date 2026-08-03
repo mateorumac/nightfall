@@ -34,6 +34,9 @@ export class FlightScene {
       onCrash: config.onCrash ?? (() => {}),
       onRingPass: config.onRingPass ?? (() => {}),
       onMiss: config.onMiss ?? (() => {}),
+      onComboIncrement: config.onComboIncrement ?? (() => {}),
+      onComboBreak: config.onComboBreak ?? (() => {}),
+      onMultiplierTierUp: config.onMultiplierTierUp ?? (() => {}),
       onAltitudeDanger: config.onAltitudeDanger ?? (() => {}),
     };
     this._prevDanger = 0;
@@ -103,11 +106,20 @@ export class FlightScene {
     // The ring course keeps spawning/scoring even during the autopilot intro cinematic
     // (so it stays populated ahead of the plane); gate the juice callbacks to real play
     // so ring-pass/miss SFX and HUD pops don't fire while the player is on the start screen.
-    this.ringCourse.onScore = (score) => {
-      if (this.state === 'playing') this.callbacks.onRingPass(score);
+    this.ringCourse.onScore = (score, points) => {
+      if (this.state === 'playing') this.callbacks.onRingPass(score, points);
     };
     this.ringCourse.onMiss = () => {
       if (this.state === 'playing') this.callbacks.onMiss();
+    };
+    this.ringCourse.onComboIncrement = (payload) => {
+      if (this.state === 'playing') this.callbacks.onComboIncrement(payload);
+    };
+    this.ringCourse.onComboBreak = (payload) => {
+      if (this.state === 'playing') this.callbacks.onComboBreak(payload);
+    };
+    this.ringCourse.onMultiplierTierUp = (payload) => {
+      if (this.state === 'playing') this.callbacks.onMultiplierTierUp(payload);
     };
 
     this.chaseCamera = new ChaseCamera(this.camera);
@@ -269,6 +281,7 @@ export class FlightScene {
           score: this.ringCourse.score,
           rings: this.ringCourse.passed,
           time: this.flightTime,
+          bestCombo: this.ringCourse.bestComboRun,
         });
       }
     } else {

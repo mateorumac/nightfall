@@ -1,4 +1,5 @@
 import { getBestScore } from './bestScore.js';
+import { getBestCombo } from './bestCombo.js';
 
 export class Menu {
   constructor(sound) {
@@ -7,6 +8,8 @@ export class Menu {
     this.startBtn = document.getElementById('start-btn');
     this.bestScoreEl = document.getElementById('best-score');
     this.bestScoreValueEl = document.getElementById('best-score-value');
+    this.bestComboEl = document.getElementById('best-combo');
+    this.bestComboValueEl = document.getElementById('best-combo-value');
 
     this.startBtn.addEventListener('mouseenter', () => this.sound?.playHover());
   }
@@ -28,6 +31,15 @@ export class Menu {
     } else {
       this.bestScoreEl.hidden = true;
     }
+
+    const bestCombo = getBestCombo();
+    if (bestCombo.streak > 0) {
+      this.bestComboValueEl.textContent = `x${bestCombo.multiplier} · ${bestCombo.streak}`;
+      this.bestComboEl.hidden = false;
+    } else {
+      this.bestComboEl.hidden = true;
+    }
+
     this.intro.hidden = false;
     this.intro.classList.remove('leaving');
   }

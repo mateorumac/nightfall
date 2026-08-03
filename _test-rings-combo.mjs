@@ -88,8 +88,11 @@ function makeCourse() {
 
   const ring = course.rings[0];
   // Cross the ring's plane, but far enough off-axis (beyond R.radius) to count as a miss.
-  const lateral = new THREE.Vector3(1, 0, 0);
-  if (Math.abs(lateral.dot(ring.axis)) > 0.9) lateral.set(0, 1, 0); // avoid a degenerate axis-parallel offset
+  // Ring axes are always horizontal (spawned with y = 0), so crossing with world-up is
+  // always well-defined and always exactly perpendicular to axis -- unlike a fixed guess
+  // vector, this can't accidentally pick up an along-axis component from the ring's
+  // randomized heading and mask the offset as a near-center pass.
+  const lateral = new THREE.Vector3().crossVectors(ring.axis, new THREE.Vector3(0, 1, 0)).normalize();
   const before = ring.center.clone().addScaledVector(ring.axis, -1);
   const after = ring.center
     .clone()
