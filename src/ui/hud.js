@@ -1,4 +1,5 @@
 import { formatTime } from './format.js';
+import { CONFIG } from '../config.js';
 
 const SPEED_MAX = 130;
 const ALTITUDE_GAUGE_MAX = 260;
@@ -32,6 +33,11 @@ export class Hud {
     this.scoreStatEl = document.getElementById('stat-score');
     this.timeEl = document.getElementById('hud-time');
 
+    this.comboBadge = document.getElementById('combo-badge');
+    this.comboMultEl = document.getElementById('combo-mult');
+    this.comboStreakEl = document.getElementById('combo-streak');
+    this.comboBadge.dataset.placement = CONFIG.combo.hudPlacement === 'reticle' ? 'reticle' : 'score';
+
     this._displayedScore = 0;
     this._scoreTarget = 0;
     this._scoreTweenId = null;
@@ -61,6 +67,11 @@ export class Hud {
     this.timeEl.textContent = '0:00';
     this._locked = false;
     this.reticle.classList.remove('locked');
+
+    this.comboBadge.classList.remove('visible', 'pop', 'break');
+    this.comboBadge.dataset.tier = '0';
+    this.comboMultEl.textContent = 'x1';
+    this.comboStreakEl.textContent = '0 combo';
   }
 
   updateStats({ speed, altitude, score, time, nextRing }) {
@@ -147,7 +158,7 @@ export class Hud {
     this.reticle.classList.toggle('locked', locked);
   }
 
-  ringPass() {
+  ringPass(points) {
     this.scoreStatEl.classList.remove('pop');
     // Force reflow so the animation restarts even on rapid consecutive passes.
     void this.scoreStatEl.offsetWidth;
@@ -156,13 +167,35 @@ export class Hud {
     const pos = this._lastRingScreen ?? { x: window.innerWidth / 2, y: window.innerHeight / 2 };
     const pop = document.createElement('div');
     pop.className = 'ring-pop';
-    pop.textContent = '+1';
+    pop.textContent = `+${points}`;
     pop.style.left = `${pos.x}px`;
     pop.style.top = `${pos.y}px`;
     pop.addEventListener('animationend', () => pop.remove());
     document.getElementById('app').appendChild(pop);
+  }
 
-    this.sound?.playRingPass();
+  comboIncrement({ combo, multiplier }) {
+    this.comboBadge.classList.add('visible');
+    this.comboBadge.dataset.tier = String(multiplier - 1);
+    this.comboMultEl.textContent = `x${multiplier}`;
+    this.comboStreakEl.textContent = `${combo} combo`;
+
+    this.comboBadge.classList.remove('pop');
+    void this.comboBadge.offsetWidth;
+    this.comboBadge.classList.add('pop');
+
+    this.sound?.playRingPass(multiplier);
+  }
+
+  comboBreak() {
+    this.comboBadge.classList.remove('break');
+    void this.comboBadge.offsetWidth;
+    this.comboBadge.classList.add('break');
+    this.comboBadge.dataset.tier = '0';
+    this.comboMultEl.textContent = 'x1';
+    this.comboStreakEl.textContent = '0 combo';
+
+    this.sound?.playComboBreak();
   }
 
   miss() {

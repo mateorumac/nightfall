@@ -76,8 +76,16 @@ export class UI {
     this.hud.updateStats(stats);
   }
 
-  ringPass() {
-    this.hud.ringPass();
+  ringPass(points) {
+    this.hud.ringPass(points);
+  }
+
+  comboIncrement(payload) {
+    this.hud.comboIncrement(payload);
+  }
+
+  comboBreak(payload) {
+    this.hud.comboBreak(payload);
   }
 
   miss() {
