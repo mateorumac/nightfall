@@ -190,6 +190,7 @@ function rockAmount(height, slope) {
 }
 
 const SLOPE_EPS = 2.2;
+const HALF_SIZE = T.size / 2;
 
 // Vertex spacing of the patch's grid. The recenter step below is snapped to a whole
 // multiple of this so every rebuild samples the exact same world-space lattice, just
@@ -281,8 +282,15 @@ export class TerrainPatch {
     elevationColor(h, slope, this.color);
     const rock = rockAmount(h, slope);
 
+    // Rim skirt: MESH-render only (terrainHeight()/collision above is untouched — aircraft
+    // and rings still test the real heightfield). Eases the rendered vertex toward sea
+    // level near the patch border, at a distance already deep in fully-opaque fog, so any
+    // sliver that peeks past the fog is a soft down-slope instead of a hard cliff edge.
+    const rimT = Math.max(Math.abs(lx), Math.abs(lz)) / HALF_SIZE;
+    const renderH = rimT > T.skirtStart ? THREE.MathUtils.lerp(h, 0, THREE.MathUtils.smoothstep(rimT, T.skirtStart, 1)) : h;
+
     outPos[i * 3] = lx;
-    outPos[i * 3 + 1] = h;
+    outPos[i * 3 + 1] = renderH;
     outPos[i * 3 + 2] = lz;
     outCol[i * 4] = this.color.r;
     outCol[i * 4 + 1] = this.color.g;

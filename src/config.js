@@ -2,8 +2,11 @@
 export const CONFIG = {
   render: {
     dprCap: 2,
-    fogDensity: 0.0018, // FogExp2 density — bounds draw distance
-    cameraFar: 3200, // just beyond the fog fade-out
+    // FogExp2 density. At this density, opacity crosses 99.9% at ~1460 world units, so it
+    // must fully bury terrain.size/2 (see below) well before the mesh edge — the pairing
+    // of these two values (not fogDensity alone) is what hides the patch boundary.
+    fogDensity: 0.0018,
+    cameraFar: 3600, // beyond terrain/water's edges and the sky dome radius (2600), so nothing clips into view
     cameraFov: 55,
     exposure: 1.35, // renderer.toneMappingExposure; raise/lower overall scene brightness
     sunIntensity: 3.4, // DirectionalLight (the low sun) — strong enough to rake real form onto the terrain
@@ -63,7 +66,11 @@ export const CONFIG = {
   },
 
   terrain: {
-    size: 3600, // world units covered by one terrain patch
+    // World units covered by one terrain patch. Sized so half of this comfortably clears
+    // fogDensity's ~99.9%-opaque distance (~1460 units at the current density) — the
+    // mesh's far edge is always deep inside fully-opaque fog, never visible on its own.
+    // Segments is unchanged from a smaller size, so this doesn't add vertices/rebuild cost.
+    size: 4400,
     segments: 160, // grid resolution of the patch — raised so ridged detail actually renders
     // Desired recenter distance; terrain.js snaps this to the nearest whole multiple of
     // the vertex spacing (size / segments) so rebuilds always sample the same world
@@ -96,6 +103,14 @@ export const CONFIG = {
     maxLocalSlope: 3.2, // world-units-of-height per world-unit-of-distance (see NEEDLE_SLOPE_EPS in terrain.js); above this, a point eases toward the broad ridge-free landmass height instead of its own noise value. Set to Infinity to disable.
     peakCeiling: 190, // world Y above which height gets soft-clamped; summits below this are untouched
     peakRolloff: 40, // softness of the peak-ceiling clamp; height asymptotically approaches peakCeiling + peakRolloff and can never exceed it
+    // Rim skirt: purely a MESH-render fade near the patch border (see TerrainPatch
+    // _computeVertex in terrain.js) — eases the rendered vertex height toward sea level as
+    // it nears the edge, so any sliver that peeks past the fog is a soft gradient down to
+    // the water line instead of a hard cliff-style cutoff. Deliberately NOT applied inside
+    // terrainHeight() itself, so collision and ring placement are completely unaffected —
+    // what you fly through still matches the real heightfield, only the far, always-fogged
+    // rim's appearance changes.
+    skirtStart: 0.82, // fraction of the patch half-size where the fade begins (1.0 = the very edge)
     // Elevation bands (world Y) driving vertex tint: shore -> grass -> rock -> snow.
     elevationShoreLow: -14,
     elevationShoreHigh: 4,
@@ -209,7 +224,13 @@ export const CONFIG = {
     distortionScale: 3.5, // ripple/reflection distortion strength
     reflectionRes: 512, // reflection render-target resolution; lower if framerate drops
     flowSpeed: 0.35, // ripple animation speed
-    size: 5200, // world-units span of the water plane
+    // World-units span of the water plane. Was larger than the terrain patch (3600),
+    // which is exactly what produced the visible hard horizon edge: past the terrain
+    // mesh's boundary, this flat sea-level plane kept going and poked out from under
+    // wherever a mountain should have continued, showing as a sharp flat line. Kept
+    // smaller than terrain.size (4400) so it's always the terrain's edge — deep in fully-
+    // opaque fog — that's the last thing visible, never a water plane cutting across it.
+    size: 4000,
   },
 
   stars: {
