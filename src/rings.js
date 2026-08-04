@@ -5,8 +5,6 @@ import { multiplierForCombo } from './comboMath.js';
 
 const R = CONFIG.rings;
 
-const AMBER_EMISSIVE_INTENSITY = 1.4;
-
 function buildRingMesh(kind) {
   const group = new THREE.Group();
   const isRed = kind === 'red';
@@ -20,9 +18,9 @@ function buildRingMesh(kind) {
   const coreMat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: isRed ? RR.emissiveIntensity : AMBER_EMISSIVE_INTENSITY,
-    metalness: 0.2,
-    roughness: 0.3,
+    emissiveIntensity: isRed ? RR.emissiveIntensity : R.emissiveIntensity,
+    metalness: R.metalness,
+    roughness: R.roughness,
     toneMapped: false,
   });
   const core = new THREE.Mesh(coreGeo, coreMat);

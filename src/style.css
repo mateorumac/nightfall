@@ -896,6 +896,7 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--accent);
   text-shadow: 0 0 14px var(--accent-glow);
+  white-space: nowrap;
 }
 
 .best-stat-label {
@@ -1067,6 +1068,7 @@ body {
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--text);
+  white-space: nowrap;
 }
 
 /* formatDistance() renders e.g. "2.7 km" -- in a monospace font a plain space renders as
@@ -1148,6 +1150,7 @@ body {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--accent);
+  white-space: nowrap;
 }
 
 @keyframes achievement-enter {

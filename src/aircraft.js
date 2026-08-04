@@ -8,6 +8,37 @@ import { terrainHeight } from './terrain.js';
 const F = CONFIG.flight;
 const JET_URL = `${import.meta.env.BASE_URL}jet.glb`;
 
+// The rendered terrain mesh only has vertices every (terrain.size / terrain.segments)
+// world units and linearly interpolates between them (see TerrainPatch._computeVertex in
+// terrain.js) -- but terrainHeight() itself is a much higher-frequency analytic function.
+// Measured up to ~50 world units of divergence between the two inside a single grid cell
+// on this terrain config. Sampling terrainHeight() directly for collision meant the
+// aircraft could "crash" into a noise spike the rendered surface never actually showed,
+// which is exactly the "clipped a mountain that wasn't there" bug. groundHeightAsSeen()
+// below reproduces the mesh's own bilinear interpolation of its 4 surrounding lattice
+// vertices, so collision only ever fires on terrain the player could actually see.
+const TERRAIN_LATTICE_SPACING = CONFIG.terrain.size / CONFIG.terrain.segments;
+
+function groundHeightAsSeen(x, z) {
+  const gx = x / TERRAIN_LATTICE_SPACING;
+  const gz = z / TERRAIN_LATTICE_SPACING;
+  const x0 = Math.floor(gx);
+  const z0 = Math.floor(gz);
+  const tx = gx - x0;
+  const tz = gz - z0;
+  const x0w = x0 * TERRAIN_LATTICE_SPACING;
+  const x1w = x0w + TERRAIN_LATTICE_SPACING;
+  const z0w = z0 * TERRAIN_LATTICE_SPACING;
+  const z1w = z0w + TERRAIN_LATTICE_SPACING;
+  const h00 = terrainHeight(x0w, z0w);
+  const h10 = terrainHeight(x1w, z0w);
+  const h01 = terrainHeight(x0w, z1w);
+  const h11 = terrainHeight(x1w, z1w);
+  const hTop = h00 + (h10 - h00) * tx;
+  const hBottom = h01 + (h11 - h01) * tx;
+  return hTop + (hBottom - hTop) * tz;
+}
+
 function buildShadowTexture() {
   const size = 128;
   const canvas = document.createElement('canvas');
@@ -336,50 +367,71 @@ export class Aircraft {
       return false;
     }
 
-    // Crash test: sample the SAME terrainHeight() the mesh renders from at points
-    // matching the aircraft's real footprint (nose/tail/wingtips, from its bounding box —
-    // see measureFootprint/_swapToModel), not just the center. A single wingtip grazing
-    // over a cliff edge shouldn't kill the player, so only the fuselage/nose sample
-    // (the core of the body) crashes on its own; the tail/wingtips only count if at
-    // least two of them are breached at once — i.e. the body is genuinely plowing in,
-    // not just clipping an edge.
+    // Crash test: sample points matching the aircraft's real footprint (nose/tail/
+    // wingtips, from its bounding box — see measureFootprint/_swapToModel), not just the
+    // center, against groundHeightAsSeen() (the rendered surface, not the raw noise —
+    // see its comment above). A single wingtip grazing over a cliff edge shouldn't kill
+    // the player, so only the fuselage/nose sample (the core of the body) crashes on its
+    // own; the extremities (tail/wingtips) get their own, more forgiving margin and only
+    // count if C.points of them are breached at once — i.e. the body is genuinely
+    // plowing in, not just clipping an edge.
     const C = CONFIG.collision;
     const halfLength = this.footprint.halfLength * C.footprintScale;
     const halfSpan = this.footprint.halfSpan * C.footprintScale;
     const px = this.position.x;
     const py = this.position.y;
     const pz = this.position.z;
+    const extremityMargin = C.margin * C.wingtipForgiveness;
 
     // Each sample point's HEIGHT, not just its horizontal position, has to follow the
     // aircraft's actual pitch/roll — forward.y and _right.y are exactly that tilt (both
     // vectors already went through the full euler above). Using the flat center height
     // for every point would place e.g. a banked-up wingtip's sample well below where it
     // visually is, reading as a hit that was never actually close.
-    const centerClear = py - floor;
+    const centerClear = py - Math.max(groundHeightAsSeen(px, pz), 0);
     const noseClear =
       py +
       this.forward.y * halfLength -
-      Math.max(terrainHeight(px + this.forward.x * halfLength, pz + this.forward.z * halfLength), 0);
+      Math.max(groundHeightAsSeen(px + this.forward.x * halfLength, pz + this.forward.z * halfLength), 0);
     const tailClear =
       py -
       this.forward.y * halfLength -
-      Math.max(terrainHeight(px - this.forward.x * halfLength, pz - this.forward.z * halfLength), 0);
+      Math.max(groundHeightAsSeen(px - this.forward.x * halfLength, pz - this.forward.z * halfLength), 0);
     const wingLClear =
       py -
       this._right.y * halfSpan -
-      Math.max(terrainHeight(px - this._right.x * halfSpan, pz - this._right.z * halfSpan), 0);
+      Math.max(groundHeightAsSeen(px - this._right.x * halfSpan, pz - this._right.z * halfSpan), 0);
     const wingRClear =
       py +
       this._right.y * halfSpan -
-      Math.max(terrainHeight(px + this._right.x * halfSpan, pz + this._right.z * halfSpan), 0);
+      Math.max(groundHeightAsSeen(px + this._right.x * halfSpan, pz + this._right.z * halfSpan), 0);
 
     const coreHit = centerClear < C.margin || noseClear < C.margin;
     let extremityHits = 0;
-    if (tailClear < C.margin) extremityHits++;
-    if (wingLClear < C.margin) extremityHits++;
-    if (wingRClear < C.margin) extremityHits++;
+    if (tailClear < extremityMargin) extremityHits++;
+    if (wingLClear < extremityMargin) extremityHits++;
+    if (wingRClear < extremityMargin) extremityHits++;
 
-    if (coreHit || extremityHits >= 2) {
+    if (coreHit || extremityHits >= C.points) {
+      if (typeof window !== 'undefined' && window.__debugCollision) {
+        console.log('[collision]', {
+          aircraftPos: { x: px, y: py, z: pz },
+          margin: C.margin,
+          footprintScale: C.footprintScale,
+          halfSpan,
+          halfLength,
+          rawFootprint: this.footprint,
+          points: {
+            center: { clearance: centerClear },
+            nose: { clearance: noseClear },
+            tail: { clearance: tailClear },
+            wingL: { clearance: wingLClear },
+            wingR: { clearance: wingRClear },
+          },
+          coreHit,
+          extremityHits,
+        });
+      }
       this.position.y = Math.max(this.position.y, floor);
       this.crashed = true;
     }

@@ -146,11 +146,12 @@ export const CONFIG = {
   },
 
   // Crash detection only (see aircraft.js Aircraft.update) — flight physics and terrain
-  // generation are untouched by these. Sampled against the same terrainHeight() the mesh
-  // renders from, at points matching the aircraft's actual footprint (nose/tail/wingtips),
-  // so what you see is what you hit.
+  // generation are untouched by these. Sampled against groundHeightAsSeen() (the mesh's
+  // own rendered/interpolated surface, not the raw analytic noise -- see that function's
+  // comment in aircraft.js for why), at points matching the aircraft's actual footprint
+  // (nose/tail/wingtips), so what you see is what you hit.
   collision: {
-    margin: 2.5, // min clearance (world units) at a sample point before it counts as breached
+    margin: 2.5, // min clearance (world units) at the core (fuselage/nose) before it counts as a hit
     // Multiplies the aircraft's real measured footprint (from its bounding box) before
     // placing the nose/tail/wingtip sample points. <1 shrinks it inward from the visual
     // hull — deliberately, so a wingtip that's merely hanging over a cliff edge (visually
@@ -158,6 +159,16 @@ export const CONFIG = {
     // extends past the visible silhouette (engine intakes, control surfaces), so this is
     // meaningfully less than 1 even for a "tight" fit. Bias toward leniency; arcade feel.
     footprintScale: 0.65,
+    // How many of the 3 extremity points (tail, wingL, wingR) must be breached at once,
+    // alongside the core being clear, before it still counts as a crash -- catches the
+    // body genuinely plowing in sideways without any single extremity dipping enough on
+    // its own.
+    points: 2,
+    // Extremity points (tail/wingtips) use margin * wingtipForgiveness as their own,
+    // more lenient breach threshold instead of the core's margin -- <1 means an
+    // extremity has to penetrate noticeably deeper than the core would before it counts,
+    // so brushing near a slope with a wingtip doesn't crash on a shallow near-miss.
+    wingtipForgiveness: 0.5,
   },
 
   rings: {
@@ -172,12 +183,22 @@ export const CONFIG = {
     headingChangeMax: 0.5, // rad, max heading delta between consecutive rings
     bufferCount: 5,
     strayDistance: 260, // if |along| exceeds this without a crossing, discard + reseed
+    emissiveIntensity: 1.15, // amber's self-glow; shared coreMat setup also used by redRings below
+    // Shared by both ring kinds (see rings.js buildRingMesh). Kept at 0 metalness so the
+    // low, strong directional sun (see CONFIG.render.sunIntensity) can't throw a sharp
+    // specular highlight off the tube on top of the emissive glow -- same failure mode as
+    // the aircraft's albedo/roughness tuning (see CONFIG.aircraft): a shiny surface plus
+    // toneMapped:false emissive plus a strong sun stacks into a blown-out bloom halo,
+    // worst when viewed backlit/facing away from the sun where the specular reflection
+    // points straight at the camera.
+    metalness: 0,
+    roughness: 0.75,
   },
 
   redRings: {
     spawnChance: 0.22, // fraction of newly spawned rings that are red hazards
     color: 0xff3b3b,
-    emissiveIntensity: 1.6, // slightly hotter base than amber's 1.4 so the pulse reads clearly
+    emissiveIntensity: 1.3, // slightly hotter base than amber's 1.15 so the pulse reads clearly
     tubeScale: 1.15, // red ring's tubeRadius = rings.tubeRadius * this -- a shape cue, not just color
     pulseSpeed: 4.5, // rad/s of the emissive hazard-light pulse
     pulseAmount: 0.6, // +/- swing around emissiveIntensity
