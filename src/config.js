@@ -191,8 +191,13 @@ export const CONFIG = {
     tubeRadius: 0.9,
     radialSegments: 24, // roundness across the tube; higher = smoother circle
     tubularSegments: 128, // roundness around the ring; higher = smoother circle
-    clearance: 26, // min height above terrain the ring center sits at
+    clearance: 26, // height above terrain the ring center aims for before verticalVariation is applied
     verticalVariation: 34,
+    // Hard floor for a ring's final height above local ground/water, regardless of how far
+    // down verticalVariation's randomness pulls it -- keeps amber rings from spawning close
+    // enough to the water to visually clip it. clearance - verticalVariation can go as low
+    // as -8 before this floor applies.
+    minGroundClearance: 10,
     spacingMin: 130,
     spacingMax: 210,
     headingChangeMax: 0.5, // rad, max heading delta between consecutive rings
@@ -217,6 +222,26 @@ export const CONFIG = {
     tubeScale: 1.15, // red ring's tubeRadius = rings.tubeRadius * this -- a shape cue, not just color
     pulseSpeed: 4.5, // rad/s of the emissive hazard-light pulse
     pulseAmount: 0.6, // +/- swing around emissiveIntensity
+  },
+
+  specialRings: {
+    spawnChance: 0.05, // fraction of newly spawned rings that are special -- much rarer than red
+    // Scaled by the current multiplier on pass, like a normal ring pass (see
+    // RingCourse._hitSpecialRing) -- capped at 50 so even at maxMultiplier (5x) a single
+    // special ring adds at most 250, not the 750 a since-removed 150 base produced.
+    bonusPoints: 50,
+    grantsShield: true, // passing one absorbs the next combo break instead of resetting it
+    // Reward priority: a special ring hit grants a shield (stacking up to this many) before
+    // it ever pays out bonusPoints -- only once already at maxShields does a further hit
+    // bank points instead. Protection comes first, score payout second.
+    maxShields: 2,
+    comboBonus: 2, // added to the combo streak on pass, on top of the shield
+    color: 0x35e0e6, // matches CSS --accent2, the existing cyan HUD accent
+    emissiveIntensity: 1.9, // hotter base than red's 1.3 so it reads as richer/shinier
+    tubeScale: 1.1, // shape cue distinct from red's 1.15, not color alone
+    pulseSpeed: 6.5, // faster sparkle than red's 4.5 hazard pulse
+    pulseAmount: 0.5,
+    scaleBreathe: 0.05, // +/- group scale pulse; visual only, never affects hit radius
   },
 
   combo: {
@@ -264,6 +289,11 @@ export const CONFIG = {
     // or the sea chasing a ring on the far side of one.
     minClearance: 45,
     lookaheadTime: 1.8,
+    // How far to the side of a red ring's center (as a multiple of rings.radius) the
+    // autopilot aims when the immediate next ring is a hazard -- steers wide of it instead
+    // of picking a farther target and flying straight through it anyway (see
+    // _redAvoidancePoint in FlightScene). 2.0 clears the ring's tube with room to spare.
+    redAvoidMargin: 2.0,
   },
 
   camera: {
@@ -315,6 +345,21 @@ export const CONFIG = {
   stars: {
     count: 400,
     minElevation: 0.15, // fraction of hemisphere above horizon, 0..1
+  },
+
+  music: {
+    // Target gain once fully faded in -- kept low so ring/crash/combo SFX (all played
+    // through the separate SFX gain path in sound.js) always read clearly above it.
+    volume: 0.35,
+    // Gain while paused or during the post-impact crash beat.
+    duckVolume: 0.08,
+    fadeInDuration: 1.2, // seconds to ramp up from 0 the first time music starts
+    duckDuration: 0.4, // seconds to ramp down to duckVolume on crash/pause
+    restoreDuration: 0.6, // seconds to ramp back up to volume on resume
+    // The source file is a full ~3min track with an intro/outro, not a designed loop --
+    // this is the overlap (in seconds) between one pass ending and the next beginning,
+    // so the loop point crossfades instead of hard-cutting. See SoundEngine._queueMusicLoop.
+    crossfadeDuration: 2.5,
   },
 
   input: {

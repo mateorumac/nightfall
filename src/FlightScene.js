@@ -12,6 +12,7 @@ import { PostFX } from './postfx.js';
 import { EnvironmentLighting } from './envLighting.js';
 
 const START_HEADING = 0;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
 function mergeConfig(overrides) {
   const merged = { ...CONFIG };
@@ -38,11 +39,17 @@ export class FlightScene {
       onComboBreak: config.onComboBreak ?? (() => {}),
       onMultiplierTierUp: config.onMultiplierTierUp ?? (() => {}),
       onRedRingHit: config.onRedRingHit ?? (() => {}),
+      onSpecialRingHit: config.onSpecialRingHit ?? (() => {}),
+      onShieldConsumed: config.onShieldConsumed ?? (() => {}),
       onAltitudeDanger: config.onAltitudeDanger ?? (() => {}),
       onImpact: config.onImpact ?? (() => {}),
     };
     this._prevDanger = 0;
     this._projectedVec = new THREE.Vector3();
+    // Scratch state for the autopilot's red-ring dodge (see _autopilotControl /
+    // _redAvoidancePoint) -- reused every frame instead of allocating fresh vectors.
+    this._autopilotTarget = new THREE.Vector3();
+    this._autopilotLateral = new THREE.Vector3();
 
     this.reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -136,6 +143,12 @@ export class FlightScene {
     };
     this.ringCourse.onRedRingHit = (payload) => {
       if (this.state === 'playing') this.callbacks.onRedRingHit(payload);
+    };
+    this.ringCourse.onSpecialRingHit = (payload) => {
+      if (this.state === 'playing') this.callbacks.onSpecialRingHit(payload);
+    };
+    this.ringCourse.onShieldConsumed = (payload) => {
+      if (this.state === 'playing') this.callbacks.onShieldConsumed(payload);
     };
 
     this.chaseCamera = new ChaseCamera(this.camera);
@@ -404,6 +417,7 @@ export class FlightScene {
       visible: onScreen,
       distance,
       hazard: ring.kind === 'red',
+      special: ring.kind === 'special',
     };
   }
 
@@ -423,12 +437,19 @@ export class FlightScene {
    *  shouldn't fly straight through on the menu screen. Falls back to rings[0] in the
    *  (very unlikely) case every buffered ring is red. */
   _autopilotControl() {
-    const ring = this.ringCourse.rings.find((r) => r.kind !== 'red') ?? this.ringCourse.rings[0];
-    if (!ring) return { turn: 0, pitch: 0, boost: false };
+    const nextRing = this.ringCourse.rings[0];
+    if (!nextRing) return { turn: 0, pitch: 0, boost: false };
 
     const A = this.config.autopilot;
-    const dx = ring.center.x - this.aircraft.position.x;
-    const dz = ring.center.z - this.aircraft.position.z;
+    // Red rings are hazards to dodge, not gates to fly through. Picking a farther, non-red
+    // ring as the steering target isn't enough on its own -- consecutive rings sit roughly
+    // in a line along the course, so a straight line to the NEXT ring often still passes
+    // straight through a red one in between. Aim at a point offset to the side of it
+    // instead, so the autopilot actually swerves around it.
+    const target = nextRing.kind === 'red' ? this._redAvoidancePoint(nextRing, this._autopilotTarget) : nextRing.center;
+
+    const dx = target.x - this.aircraft.position.x;
+    const dz = target.z - this.aircraft.position.z;
     const horizontalDist = Math.max(Math.hypot(dx, dz), 1);
 
     const desiredHeading = Math.atan2(-dx, -dz);
@@ -438,28 +459,52 @@ export class FlightScene {
     ) - Math.PI;
     const turn = THREE.MathUtils.clamp(-headingError * A.headingGain, -1, 1);
 
-    const dy = ring.center.y - this.aircraft.position.y;
+    const dy = target.y - this.aircraft.position.y;
     let desiredPitch = THREE.MathUtils.clamp(
       Math.atan2(dy, horizontalDist),
       -this.config.flight.pitchClamp,
       this.config.flight.pitchClamp
     );
 
-    // Terrain/water safety override -- see CONFIG.autopilot for why this samples ahead
-    // of the aircraft instead of underneath it.
-    const lookX = this.aircraft.position.x + this.aircraft.forward.x * this.aircraft.speed * A.lookaheadTime;
-    const lookZ = this.aircraft.position.z + this.aircraft.forward.z * this.aircraft.speed * A.lookaheadTime;
-    const groundAhead = Math.max(terrainHeight(lookX, lookZ), 0);
-    const predictedY = this.aircraft.position.y + this.aircraft.forward.y * this.aircraft.speed * A.lookaheadTime;
-    const clearanceAhead = predictedY - groundAhead;
-    if (clearanceAhead < A.minClearance) {
-      const urgency = THREE.MathUtils.clamp(1 - clearanceAhead / A.minClearance, 0, 1);
-      desiredPitch = THREE.MathUtils.lerp(desiredPitch, this.config.flight.pitchClamp, urgency);
+    // Terrain/water safety override -- see CONFIG.autopilot for why this samples ahead of
+    // the aircraft instead of underneath it. Skipped once the target itself is closer than
+    // the lookahead distance: at that range the only "ground" the override would sample is
+    // the target ring's own safe pocket (every ring is placed with a guaranteed minimum
+    // clearance above local ground -- see RingCourse._spawnNext), so the flat minClearance
+    // threshold is the wrong check there. Without this, the override fights the pitch
+    // controller on every low ring near the water, since a legitimately safe close-in dive
+    // toward it still reads as "about to hit the ground" to a blind lookahead.
+    const lookaheadDist = this.aircraft.speed * A.lookaheadTime;
+    if (horizontalDist >= lookaheadDist) {
+      const lookX = this.aircraft.position.x + this.aircraft.forward.x * lookaheadDist;
+      const lookZ = this.aircraft.position.z + this.aircraft.forward.z * lookaheadDist;
+      const groundAhead = Math.max(terrainHeight(lookX, lookZ), 0);
+      const predictedY = this.aircraft.position.y + this.aircraft.forward.y * lookaheadDist;
+      const clearanceAhead = predictedY - groundAhead;
+      if (clearanceAhead < A.minClearance) {
+        const urgency = THREE.MathUtils.clamp(1 - clearanceAhead / A.minClearance, 0, 1);
+        desiredPitch = THREE.MathUtils.lerp(desiredPitch, this.config.flight.pitchClamp, urgency);
+      }
     }
 
     const pitch = THREE.MathUtils.clamp((desiredPitch - this.aircraft.pitch) * A.pitchGain, -1, 1);
 
     return { turn, pitch, boost: false };
+  }
+
+  /** Writes into `out` a point offset to the side of a red ring's center -- perpendicular
+   *  to the ring's own through-axis, in the horizontal plane -- and returns it. The side is
+   *  picked toward wherever the aircraft already is relative to the ring, so the dodge
+   *  continues whatever lateral drift it already has instead of correcting across to the
+   *  opposite side first. */
+  _redAvoidancePoint(ring, out) {
+    const lateral = this._autopilotLateral.crossVectors(ring.axis, WORLD_UP).normalize();
+    const toAircraftX = this.aircraft.position.x - ring.center.x;
+    const toAircraftZ = this.aircraft.position.z - ring.center.z;
+    const side = Math.sign(toAircraftX * lateral.x + toAircraftZ * lateral.z) || 1;
+    const offset = this.config.rings.radius * this.config.autopilot.redAvoidMargin * side;
+
+    return out.set(ring.center.x + lateral.x * offset, ring.center.y, ring.center.z + lateral.z * offset);
   }
 
   dispose() {

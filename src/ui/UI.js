@@ -25,7 +25,7 @@ export class UI {
     /** Assignable hook for future features, e.g. milestoneReached('rings', 50). */
     this.onMilestoneReached = null;
 
-    this._setupMuteToggle();
+    this._setupSoundControls();
     this._setupAudioUnlock();
   }
 
@@ -55,6 +55,7 @@ export class UI {
     this.hud.reset();
     this.hud.show();
     this.sound.startAmbient();
+    this.sound.restoreMusicVolume();
 
     this.milestones.reset();
     this._bestAtRunStart = {
@@ -85,12 +86,14 @@ export class UI {
   showPause() {
     this.hud.hide();
     this.pauseScreen.show();
+    this.sound.duckMusic();
   }
 
   /** Back to flying from a pause — unlike showFlying(), leaves score/time as they were. */
   hidePauseToFlying() {
     this.pauseScreen.hide();
     this.hud.show();
+    this.sound.restoreMusicVolume();
   }
 
   hidePauseToMenu() {
@@ -159,23 +162,91 @@ export class UI {
     this.hud.redRingHit();
   }
 
+  /** payload: { position, points, shields }. Bonus points (if any -- see
+   *  RingCourse._hitSpecialRing's shield-first reward priority) already landed in `score`
+   *  via the normal onRingPass/onScore path -- this only drives the reward feedback. */
+  specialRingHit(payload) {
+    this.hud.specialRingHit(payload);
+  }
+
+  shieldConsumed(payload) {
+    this.hud.shieldConsumed(payload);
+  }
+
   altitudeDanger(severity) {
     this.hud.altitudeDanger(severity);
   }
 
-  _setupMuteToggle() {
-    const btn = document.getElementById('mute-toggle');
-    const sync = () => {
-      btn.setAttribute('aria-pressed', String(this.sound.muted));
-      btn.setAttribute('aria-label', this.sound.muted ? 'Unmute sound' : 'Mute sound');
+  /**
+   * The top-right icon is just a trigger: clicking it expands a small popover (anchored
+   * to the button) holding the real mute toggle plus a music volume slider/percentage,
+   * instead of toggling mute directly. The trigger's own icon still mirrors mute state
+   * via data-muted so it's meaningful at a glance even while the popover is closed.
+   */
+  _setupSoundControls() {
+    const root = document.getElementById('sound-controls');
+    const trigger = document.getElementById('sound-toggle');
+    const popover = document.getElementById('sound-popover');
+    const muteBtn = document.getElementById('mute-toggle');
+    const slider = document.getElementById('music-volume-slider');
+    const valueEl = document.getElementById('music-volume-value');
+
+    const syncMute = () => {
+      const muted = this.sound.muted;
+      trigger.setAttribute('data-muted', String(muted));
+      muteBtn.setAttribute('data-muted', String(muted));
+      muteBtn.setAttribute('aria-pressed', String(muted));
+      muteBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
     };
-    sync();
-    this._muteHandler = () => {
+    const syncVolume = () => {
+      const pct = Math.round(this.sound.getMusicVolume() * 100);
+      slider.value = String(pct);
+      valueEl.textContent = `${pct}%`;
+    };
+    syncMute();
+    syncVolume();
+
+    let open = false;
+    const setOpen = (next) => {
+      open = next;
+      trigger.setAttribute('aria-expanded', String(open));
+      if (open) {
+        popover.hidden = false;
+        syncVolume();
+      } else {
+        popover.hidden = true;
+      }
+    };
+
+    this._soundTriggerHandler = (e) => {
+      e.stopPropagation();
+      setOpen(!open);
+    };
+    trigger.addEventListener('click', this._soundTriggerHandler);
+
+    this._soundMuteHandler = () => {
       this.sound.toggleMuted();
-      sync();
+      syncMute();
     };
-    btn.addEventListener('click', this._muteHandler);
-    this._muteBtn = btn;
+    muteBtn.addEventListener('click', this._soundMuteHandler);
+
+    this._soundVolumeHandler = () => {
+      this.sound.setMusicVolume(Number(slider.value) / 100);
+      valueEl.textContent = `${slider.value}%`;
+    };
+    slider.addEventListener('input', this._soundVolumeHandler);
+
+    this._soundOutsideHandler = (e) => {
+      if (open && !root.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', this._soundOutsideHandler);
+
+    this._soundEscapeHandler = (e) => {
+      if (open && e.code === 'Escape') setOpen(false);
+    };
+    document.addEventListener('keydown', this._soundEscapeHandler);
+
+    this._soundControls = { trigger, muteBtn, slider };
   }
 
   /**
@@ -199,6 +270,13 @@ export class UI {
     this.menu.dispose();
     this.gameOver.dispose();
     this.pauseScreen.dispose();
-    if (this._muteHandler) this._muteBtn.removeEventListener('click', this._muteHandler);
+    if (this._soundControls) {
+      this._soundControls.trigger.removeEventListener('click', this._soundTriggerHandler);
+      this._soundControls.muteBtn.removeEventListener('click', this._soundMuteHandler);
+      this._soundControls.slider.removeEventListener('input', this._soundVolumeHandler);
+    }
+    document.removeEventListener('pointerdown', this._soundOutsideHandler);
+    document.removeEventListener('keydown', this._soundEscapeHandler);
+    this.sound.disposeMusic();
   }
 }

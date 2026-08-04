@@ -50,6 +50,7 @@ export class GameOver {
   impact() {
     this.sound?.playCrash();
     this.sound?.stopAmbient();
+    this.sound?.duckMusic();
 
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       this.shakeRig.classList.remove('shaking');

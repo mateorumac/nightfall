@@ -185,6 +185,50 @@ body {
   100% { opacity: 0; }
 }
 
+#special-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  background: var(--accent2);
+  opacity: 0;
+}
+
+#special-flash.flashing {
+  animation: special-flash-anim 340ms var(--ease-out);
+}
+
+#special-flash[hidden] {
+  display: none;
+}
+
+@keyframes special-flash-anim {
+  0% { opacity: 0.5; }
+  100% { opacity: 0; }
+}
+
+#shield-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  background: var(--accent2);
+  opacity: 0;
+}
+
+#shield-flash.flashing {
+  animation: shield-flash-anim 300ms var(--ease-out);
+}
+
+#shield-flash[hidden] {
+  display: none;
+}
+
+@keyframes shield-flash-anim {
+  0% { opacity: 0.3; }
+  100% { opacity: 0; }
+}
+
 /* ---------- Corner chrome ---------- */
 
 .signature {
@@ -242,24 +286,194 @@ body {
   outline-offset: 3px;
 }
 
-.icon-btn[aria-pressed='true'] {
-  color: var(--text-dim);
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
-.icon-btn[aria-pressed='true'] .icon-sound {
+/* Both the trigger button and the popover's own mute button carry data-muted (kept
+   separate from aria-pressed, which only belongs on the popover's real toggle) so the
+   sound/muted icon swap applies identically to either. */
+[data-muted='true'] .icon-sound {
   display: none;
 }
 
-.icon-btn:not([aria-pressed='true']) .icon-muted {
+[data-muted='false'] .icon-muted {
   display: none;
 }
 
-.mute-toggle {
+/* ---------- Sound controls: trigger button + popover ---------- */
+
+.sound-controls {
   position: absolute;
   top: max(20px, env(safe-area-inset-top));
   right: max(20px, env(safe-area-inset-right));
   z-index: 9;
+}
+
+#sound-toggle[data-muted='true'] {
+  color: var(--text-dim);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.sound-popover {
+  position: absolute;
+  /* Opens inline with the trigger button (same row, vertically centered) instead of
+     dropping down below it -- anchored to its left since the trigger sits in the
+     top-right corner and has no room to grow rightward. */
+  top: 50%;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  padding: 6px 14px 6px 6px;
+  background: var(--panel-bg);
+  border: var(--panel-border);
+  border-radius: 999px; /* full pill, matching the circular trigger it opens from */
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+  transform-origin: right center;
+  transition: opacity var(--t-fast) ease, transform var(--t-fast) ease;
+}
+
+.sound-popover[hidden] {
+  display: none;
+}
+
+.sound-popover.closing,
+.sound-popover.opening {
+  opacity: 0;
+  /* Collapses back toward the trigger it hangs off, not upward -- consistent with the
+     sideways flyout instead of the old drop-down's vertical slide. */
+  transform: translateY(-50%) scale(0.92) translateX(6px);
+}
+
+.popover-mute-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 178, 87, 0.25);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--accent);
+  cursor: pointer;
+  transition: box-shadow var(--t-fast) ease, border-color var(--t-fast) ease, color var(--t-fast) ease;
+}
+
+.popover-mute-btn[data-muted='true'] {
+  color: var(--text-dim);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.popover-mute-btn .icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.popover-mute-btn:hover {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent-dim), 0 0 14px var(--accent-glow);
+}
+
+.popover-mute-btn:focus-visible {
+  outline: 2px solid var(--accent2);
+  outline-offset: 3px;
+}
+
+.volume-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.1); /* subtle separation from the mute button */
+}
+
+.volume-label {
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.volume-slider {
+  width: 90px;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+  cursor: pointer;
+}
+
+.volume-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.volume-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  border: none;
+  transition: box-shadow var(--t-fast) ease, transform var(--t-fast) ease;
+}
+
+.volume-slider::-webkit-slider-thumb:hover {
+  box-shadow: 0 0 14px var(--accent-glow);
+  transform: scale(1.1);
+}
+
+.volume-slider::-moz-range-track {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.volume-slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent-glow);
+  border: none;
+  transition: box-shadow var(--t-fast) ease, transform var(--t-fast) ease;
+}
+
+.volume-slider::-moz-range-thumb:hover {
+  box-shadow: 0 0 14px var(--accent-glow);
+  transform: scale(1.1);
+}
+
+.volume-slider:focus-visible {
+  outline: 2px solid var(--accent2);
+  outline-offset: 3px;
+}
+
+.volume-value {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  min-width: 2.8em;
+  text-align: right;
+}
+
+.mute-toggle {
+  position: relative;
+  z-index: 1;
 }
 
 /* ---------- Instrument panel shared look ---------- */
@@ -550,6 +764,63 @@ body {
   100% { transform: scale(1) rotate(0deg); filter: saturate(1) brightness(1); opacity: 1; }
 }
 
+/* Persistent shield indicator: shown while RingCourse.shields > 0 (see
+   Hud.specialRingHit/shieldConsumed), independent of the combo-badge's own
+   .visible state so the shield still reads even on a combo that hasn't hit 2 yet.
+   Just the icon with the stack count set inside it (see #shield-count in hud.js) --
+   no label text. */
+.combo-shield {
+  display: none;
+  position: relative;
+  width: 19px;
+  height: 19px;
+  color: #eafffe;
+  filter: drop-shadow(0 0 8px var(--accent2-glow));
+}
+
+.shield-icon {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.shield-count {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 2px; /* optically centered within the shield outline's pointed base */
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.combo-shield.active {
+  display: block;
+  animation: shield-idle-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes shield-idle-pulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+/* One-shot flourish on the shield indicator itself when it's consumed -- distinct from
+   the combo-badge's own .break animation, which is skipped entirely for a shielded
+   break (see RingCourse.breakCombo / Hud.shieldConsumed). */
+.combo-shield.saved {
+  display: block;
+  animation: shield-saved-pop 480ms ease-out forwards;
+}
+
+@keyframes shield-saved-pop {
+  0% { transform: scale(1); opacity: 1; }
+  40% { transform: scale(1.5); opacity: 1; text-shadow: 0 0 18px var(--accent2-glow); }
+  100% { transform: scale(1); opacity: 0; }
+}
+
 /* ---------- Milestone toast ---------- */
 /* Positioned above .danger-warning (top: 34%) so the two can never visually collide. */
 
@@ -687,6 +958,37 @@ body {
   text-shadow: 0 0 6px var(--danger-glow);
 }
 
+/* Special (reward) target -- brighter cyan than the plain locked state plus a sparkle
+   glyph and its own pulse, so it reads as a desirable target from a glance, not just
+   "cyan" (which .reticle.locked already uses for any ring). */
+.reticle.special .corner {
+  border-color: #eafffe;
+  filter: drop-shadow(0 0 8px var(--accent2-glow));
+  animation: reticle-special-pulse 0.9s ease-in-out infinite;
+}
+
+.reticle.special.locked .corner {
+  border-color: #eafffe;
+  filter: drop-shadow(0 0 10px var(--accent2-glow));
+}
+
+.reticle.special::after {
+  content: '\2726';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  color: #eafffe;
+  text-shadow: 0 0 8px var(--accent2-glow);
+  animation: reticle-special-pulse 0.9s ease-in-out infinite;
+}
+
+@keyframes reticle-special-pulse {
+  0%, 100% { opacity: 0.75; }
+  50% { opacity: 1; }
+}
+
 @keyframes reticle-lock {
   0% { transform: scale(1.4); }
   100% { transform: scale(1.15); }
@@ -758,6 +1060,34 @@ body {
 .ring-indicator.hazard .ring-distance::before {
   content: '! ';
   font-weight: 700;
+}
+
+/* Special (reward) target -- brighter than the default cyan chevron plus a pulsing
+   glow and sparkle glyph, so it reads as a desirable target distinct from both the
+   plain amber-ring chevron and the red hazard variant. */
+.ring-indicator.special .chevron {
+  border-bottom-color: #eafffe;
+  filter: drop-shadow(0 0 10px var(--accent2-glow));
+  animation: indicator-special-pulse 0.9s ease-in-out infinite;
+}
+
+.ring-indicator.special .chevron::after {
+  border-bottom-color: #eafffe;
+  filter: drop-shadow(0 0 8px var(--accent2-glow));
+}
+
+.ring-indicator.special .ring-distance {
+  color: #eafffe;
+}
+
+.ring-indicator.special .ring-distance::before {
+  content: '\2726 ';
+  font-weight: 700;
+}
+
+@keyframes indicator-special-pulse {
+  0%, 100% { filter: drop-shadow(0 0 6px var(--accent2-glow)); }
+  50% { filter: drop-shadow(0 0 14px var(--accent2-glow)); }
 }
 
 /* ---------- Screens (intro / crash) ---------- */
@@ -954,6 +1284,11 @@ body {
   padding: 6px 10px;
   min-width: 15px;
   text-align: center;
+  /* Without this, a narrow flex container (mobile) can squeeze a multi-word cap like
+     "⇧ Shift" below its content width, wrapping the icon onto its own line above the
+     word instead of keeping the keycap on one row. */
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .keycaps .key-wide {
@@ -1229,11 +1564,19 @@ body {
   #shake-rig.shaking {
     animation: none;
   }
+  .sound-popover {
+    transition: none;
+  }
   #crash-flash.flashing {
     animation: none;
     opacity: 0;
   }
   #redring-flash.flashing {
+    animation: none;
+    opacity: 0;
+  }
+  #special-flash.flashing,
+  #shield-flash.flashing {
     animation: none;
     opacity: 0;
   }
@@ -1276,6 +1619,15 @@ body {
   .ring-pop {
     animation: none;
     opacity: 0;
+  }
+  .reticle.special .corner,
+  .reticle.special::after,
+  .ring-indicator.special .chevron {
+    animation: none;
+  }
+  .combo-shield.active,
+  .combo-shield.saved {
+    animation: none;
   }
 }
 

@@ -7,10 +7,21 @@ const R = CONFIG.rings;
 
 function buildRingMesh(kind) {
   const group = new THREE.Group();
-  const isRed = kind === 'red';
   const RR = CONFIG.redRings;
-  const color = isRed ? RR.color : CONFIG.colors.accent;
-  const tubeRadius = isRed ? R.tubeRadius * RR.tubeScale : R.tubeRadius;
+  const SR = CONFIG.specialRings;
+
+  let color = CONFIG.colors.accent;
+  let tubeRadius = R.tubeRadius;
+  let emissiveIntensity = R.emissiveIntensity;
+  if (kind === 'red') {
+    color = RR.color;
+    tubeRadius = R.tubeRadius * RR.tubeScale;
+    emissiveIntensity = RR.emissiveIntensity;
+  } else if (kind === 'special') {
+    color = SR.color;
+    tubeRadius = R.tubeRadius * SR.tubeScale;
+    emissiveIntensity = SR.emissiveIntensity;
+  }
 
   // Bloom (see postfx.js) now provides the glow around the emissive core, so there's
   // no need for a separate fake additive halo mesh.
@@ -18,7 +29,7 @@ function buildRingMesh(kind) {
   const coreMat = new THREE.MeshStandardMaterial({
     color,
     emissive: color,
-    emissiveIntensity: isRed ? RR.emissiveIntensity : R.emissiveIntensity,
+    emissiveIntensity,
     metalness: R.metalness,
     roughness: R.roughness,
     toneMapped: false,
@@ -47,13 +58,22 @@ class Ring {
     this.resolved = false;
   }
 
-  /** Animates the hazard-light emissive pulse for red rings; no-op for amber -- this is
-   *  purely cosmetic and never touches R.radius, so it can't affect hit detection. */
+  /** Animates the hazard-light pulse for red rings and the sparkle/breathe shimmer for
+   *  special rings; no-op for amber. Purely cosmetic -- group.scale breathing never
+   *  touches R.radius, so it can't affect hit detection. */
   update(now) {
-    if (this.kind !== 'red') return;
-    const RR = CONFIG.redRings;
-    const pulse = RR.emissiveIntensity + Math.sin(now * 0.001 * RR.pulseSpeed) * RR.pulseAmount;
-    this._materials[0].emissiveIntensity = Math.max(pulse, 0.2);
+    if (this.kind === 'red') {
+      const RR = CONFIG.redRings;
+      const pulse = RR.emissiveIntensity + Math.sin(now * 0.001 * RR.pulseSpeed) * RR.pulseAmount;
+      this._materials[0].emissiveIntensity = Math.max(pulse, 0.2);
+    } else if (this.kind === 'special') {
+      const SR = CONFIG.specialRings;
+      const t = now * 0.001;
+      const sparkle =
+        Math.sin(t * SR.pulseSpeed) * SR.pulseAmount + Math.sin(t * SR.pulseSpeed * 2.7) * SR.pulseAmount * 0.4;
+      this._materials[0].emissiveIntensity = Math.max(SR.emissiveIntensity + sparkle, 0.3);
+      this.group.scale.setScalar(1 + Math.sin(t * SR.pulseSpeed * 0.5) * SR.scaleBreathe);
+    }
   }
 
   dispose(scene) {
@@ -76,6 +96,8 @@ export class RingCourse {
     this.onComboIncrement = null;
     this.onComboBreak = null;
     this.onRedRingHit = null;
+    this.onSpecialRingHit = null;
+    this.onShieldConsumed = null;
     this.onMultiplierTierUp = null;
     this.reset(new THREE.Vector3(0, 140, 0), 0);
   }
@@ -89,6 +111,7 @@ export class RingCourse {
     this.combo = 0;
     this.multiplier = 1;
     this.bestComboRun = 0;
+    this.shields = 0;
     this._lastPassTime = this._clockNow();
     this.courseHeading = startHeading;
     this.cursor.copy(startPosition);
@@ -104,6 +127,7 @@ export class RingCourse {
     this.combo = 0;
     this.multiplier = 1;
     this.bestComboRun = 0;
+    this.shields = 0;
     this._lastPassTime = this._clockNow();
   }
 
@@ -116,12 +140,19 @@ export class RingCourse {
 
     const ground = Math.max(terrainHeight(this.cursor.x, this.cursor.z), 0);
     const centerY = ground + R.clearance + (Math.random() * 2 - 1) * R.verticalVariation;
-    const center = new THREE.Vector3(this.cursor.x, Math.max(centerY, ground + R.tubeRadius * 3), this.cursor.z);
+    const center = new THREE.Vector3(this.cursor.x, Math.max(centerY, ground + R.minGroundClearance), this.cursor.z);
 
-    // Never place two red rings back to back -- roll red only if the most recently
-    // spawned ring wasn't already one.
+    // Never place two red (or two special) rings back to back -- roll each only if the
+    // most recently spawned ring wasn't already that kind. One roll, mutually exclusive
+    // ranges: special claims the rarest slice first, red the next, amber the rest.
     const prevKind = this.rings[this.rings.length - 1]?.kind;
-    const kind = prevKind !== 'red' && Math.random() < CONFIG.redRings.spawnChance ? 'red' : 'amber';
+    const roll = Math.random();
+    let kind = 'amber';
+    if (prevKind !== 'special' && roll < CONFIG.specialRings.spawnChance) {
+      kind = 'special';
+    } else if (prevKind !== 'red' && roll < CONFIG.specialRings.spawnChance + CONFIG.redRings.spawnChance) {
+      kind = 'red';
+    }
     const ring = new Ring(this.scene, center, dir, kind);
     this.rings.push(ring);
   }
@@ -144,6 +175,9 @@ export class RingCourse {
       if (ring.kind === 'red') {
         if (throughCenter) this._hitRedRing(ring);
         // else: avoided -- red rings are obstacles to dodge, not gates to miss.
+      } else if (ring.kind === 'special') {
+        if (throughCenter) this._hitSpecialRing(ring);
+        // else: missed -- neutral, same as avoiding a red ring, not a mistake.
       } else if (throughCenter) {
         this._passRing();
       } else {
@@ -154,10 +188,10 @@ export class RingCourse {
       // Player strayed/turned away without ever crossing this ring's plane. For amber
       // this is an abandoned attempt (counts as a miss, same as flying through
       // off-center) -- otherwise a player could dodge a combo break just by veering away
-      // instead of flying through. For red it's just successfully avoiding a hazard --
-      // no penalty. Only the front, in-progress ring counts as "attempted" -- the rest of
-      // the discarded buffer never was.
-      if (ring.kind !== 'red') this._missRing();
+      // instead of flying through. For red/special it's just avoiding a hazard/bonus --
+      // no penalty either way. Only the front, in-progress ring counts as "attempted" --
+      // the rest of the discarded buffer never was.
+      if (ring.kind !== 'red' && ring.kind !== 'special') this._missRing();
       this._reseedAhead(planePosition);
     } else {
       ring._prevAlong = along;
@@ -196,10 +230,48 @@ export class RingCourse {
     this.breakCombo('redRing');
   }
 
-  /** Public so future red/special rings can break the combo directly. No-ops at zero
-   *  combo so an already-broken streak doesn't fire redundant break events/sounds. */
+  /** Flying through a special reward ring: an optional combo-streak bump plus, by reward
+   *  priority, EITHER a stacked combo shield (protection first, up to maxShields) OR --
+   *  only once already fully shielded -- bonus points scaled by the current multiplier
+   *  like a normal ring pass. Never both from the same hit, and never breaks the combo. */
+  _hitSpecialRing(ring) {
+    const S = CONFIG.specialRings;
+    let points = 0;
+
+    if (S.grantsShield && this.shields < S.maxShields) {
+      this.shields += 1;
+    } else {
+      points = S.bonusPoints * this.multiplier;
+      this.score += points;
+    }
+
+    if (S.comboBonus) {
+      this.combo += S.comboBonus;
+      const newMultiplier = multiplierForCombo(this.combo, CONFIG.combo);
+      const tierRose = newMultiplier > this.multiplier;
+      this.multiplier = newMultiplier;
+      if (tierRose) this.onMultiplierTierUp?.({ multiplier: this.multiplier });
+    }
+
+    // Only a real scoring event (points > 0) reports through onScore -- a shield-only hit
+    // shouldn't pop a "+0" score toast, and onSpecialRingHit below already covers its
+    // sound/flash/shield-indicator feedback on its own.
+    if (points > 0) this.onScore?.(this.score, points, this.passed);
+    this.onSpecialRingHit?.({ position: ring.center.clone(), points, shields: this.shields });
+  }
+
+  /** Public so red/special rings can break the combo directly. No-ops at zero combo so an
+   *  already-broken streak doesn't fire redundant break events/sounds. If a combo shield is
+   *  held (see _hitSpecialRing), it absorbs this break instead: one shield off the stack is
+   *  consumed and combo/multiplier are left untouched, firing onShieldConsumed instead of
+   *  onComboBreak so callers never see both events for the same break. */
   breakCombo(reason) {
     if (this.combo === 0) return;
+    if (this.shields > 0) {
+      this.shields -= 1;
+      this.onShieldConsumed?.({ reason, shields: this.shields });
+      return;
+    }
     const brokenCombo = this.combo;
     const brokenMultiplier = this.multiplier;
     this.combo = 0;

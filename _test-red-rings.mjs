@@ -129,23 +129,29 @@ function makeCourse() {
   console.log('red-rings: hit-test radius is CONFIG.rings.radius, independent of tubeScale -- passed');
 }
 
-// --- Spawn distribution roughly matches CONFIG.redRings.spawnChance ---
+// --- Spawn distribution roughly matches the steady-state rate implied by CONFIG.redRings.spawnChance ---
+// The raw spawnChance isn't the observed rate: the no-back-to-back-red rule means a red
+// can never immediately follow a red, so the true steady-state fraction converges to
+// p/(1+p), not p itself (~0.18 for p=0.22, not 0.22). A large sample size keeps the
+// tolerance tight around that true mean instead of the naive (and flaky) comparison
+// against the raw config value.
 {
   const course = makeCourse();
-  const samples = 2000;
+  const samples = 10000;
   let redCount = 0;
   for (let i = 0; i < samples; i++) {
     course._spawnNext();
     if (course.rings[course.rings.length - 1].kind === 'red') redCount++;
   }
   const observed = redCount / samples;
-  const expected = CONFIG.redRings.spawnChance;
+  const p = CONFIG.redRings.spawnChance;
+  const expected = p / (1 + p);
   assert.ok(
-    Math.abs(observed - expected) < 0.04,
-    `observed red fraction ${observed} should be within 0.04 of configured ${expected}`
+    Math.abs(observed - expected) < 0.02,
+    `observed red fraction ${observed} should be within 0.02 of the steady-state rate ${expected.toFixed(3)} (spawnChance=${p})`
   );
 
-  console.log(`red-rings: spawn distribution ~${observed.toFixed(3)} vs configured ${expected} -- passed`);
+  console.log(`red-rings: spawn distribution ~${observed.toFixed(3)} vs steady-state ${expected.toFixed(3)} -- passed`);
 }
 
 console.log('red-rings: all assertions passed');

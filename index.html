@@ -24,6 +24,8 @@
       <div id="danger-vignette" aria-hidden="true" hidden></div>
       <div id="crash-flash" aria-hidden="true" hidden></div>
       <div id="redring-flash" aria-hidden="true" hidden></div>
+      <div id="special-flash" aria-hidden="true" hidden></div>
+      <div id="shield-flash" aria-hidden="true" hidden></div>
 
       <!-- In-flight HUD -->
       <div id="hud" class="hud" hidden>
@@ -64,6 +66,19 @@
         <div class="combo-badge" id="combo-badge" data-placement="score" data-tier="0" aria-hidden="true">
           <span class="combo-mult" id="combo-mult">x1</span>
           <span class="combo-streak" id="combo-streak">0 combo</span>
+          <span class="combo-shield" id="combo-shield" aria-hidden="true">
+            <svg class="shield-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"
+                fill="currentColor"
+                fill-opacity="0.16"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span class="shield-count" id="shield-count"></span>
+          </span>
         </div>
 
         <div class="milestone-toast" id="milestone-toast" aria-hidden="true">
@@ -85,17 +100,54 @@
         <span class="ring-distance" id="ring-distance"></span>
       </div>
 
-      <button id="mute-toggle" class="icon-btn mute-toggle" type="button" aria-label="Mute sound" aria-pressed="false">
-        <svg class="icon icon-sound" viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
-          <path d="M16.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" />
-          <path d="M19 6a9 9 0 0 1 0 12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" opacity="0.6" />
-        </svg>
-        <svg class="icon icon-muted" viewBox="0 0 24 24" aria-hidden="true" hidden>
-          <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
-          <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
-        </svg>
-      </button>
+      <div class="sound-controls" id="sound-controls">
+        <button
+          id="sound-toggle"
+          class="icon-btn mute-toggle"
+          type="button"
+          aria-haspopup="true"
+          aria-expanded="false"
+          aria-controls="sound-popover"
+          aria-label="Sound settings"
+        >
+          <svg class="icon icon-sound" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
+            <path d="M16.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" />
+            <path d="M19 6a9 9 0 0 1 0 12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" opacity="0.6" />
+          </svg>
+          <svg class="icon icon-muted" viewBox="0 0 24 24" aria-hidden="true" hidden>
+            <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
+            <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+
+        <div id="sound-popover" class="sound-popover" hidden>
+          <button id="mute-toggle" class="popover-mute-btn" type="button" aria-pressed="false" aria-label="Mute sound">
+            <svg class="icon icon-sound" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
+              <path d="M16.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" />
+              <path d="M19 6a9 9 0 0 1 0 12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" opacity="0.6" />
+            </svg>
+            <svg class="icon icon-muted" viewBox="0 0 24 24" aria-hidden="true" hidden>
+              <path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor" />
+              <path d="M16 9l5 6M21 9l-5 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <div class="volume-row">
+            <label for="music-volume-slider" class="volume-label sr-only">Music volume</label>
+            <input
+              type="range"
+              id="music-volume-slider"
+              class="volume-slider"
+              min="0"
+              max="100"
+              step="1"
+              aria-label="Music volume"
+            />
+            <span class="volume-value" id="music-volume-value">100%</span>
+          </div>
+        </div>
+      </div>
 
       <p class="signature">Mateo Rumac <span class="version-tag">v1.0</span></p>
 

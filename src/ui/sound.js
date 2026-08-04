@@ -1,4 +1,14 @@
+import { CONFIG } from '../config.js';
+
 const MUTE_KEY = 'nightfall.muted';
+const MUSIC_VOLUME_KEY = 'nightfall.musicVolume';
+const MUSIC_URL = `${import.meta.env.BASE_URL}audio/bg-music.mp3`;
+
+function loadStoredMusicVolume() {
+  const raw = parseFloat(localStorage.getItem(MUSIC_VOLUME_KEY));
+  if (Number.isNaN(raw)) return 1;
+  return Math.max(0, Math.min(1, raw));
+}
 
 /**
  * Tiny WebAudio synth for UI/game SFX. No asset files: everything is oscillators +
@@ -10,6 +20,25 @@ export class SoundEngine {
     this.ctx = null;
     this.muted = localStorage.getItem(MUTE_KEY) === 'true';
     this._ambientNodes = null;
+
+    // Background music state -- see startMusic()/_queueMusicLoop() below.
+    this._musicBuffer = null;
+    this._musicBufferPromise = null;
+    this._musicMasterGain = null;
+    this._musicSources = [];
+    this._musicTimer = null;
+    this._musicPlaying = false;
+    this._musicStarting = false;
+    this._musicRequested = false;
+    this._musicWasPlaying = false;
+    this._musicDucked = false;
+    // User-facing preference (0..1), independent of the mute toggle -- scales
+    // CONFIG.music.volume/duckVolume rather than replacing them. See setMusicVolume().
+    this._musicVolumeScale = loadStoredMusicVolume();
+
+    // Kick off the download/decode immediately so it's ready by the time the first user
+    // gesture arrives, without blocking anything else -- fire and forget, fails silently.
+    this._loadMusicBuffer();
   }
 
   _ensureContext() {
@@ -20,16 +49,25 @@ export class SoundEngine {
     return this.ctx;
   }
 
-  /** Must be called from a user gesture (e.g. the Take Off click) to unlock audio. */
+  /** Must be called from a user gesture (e.g. the Take Off click, or the first click/
+   *  keypress anywhere -- see UI._setupAudioUnlock) to unlock audio and kick off music. */
   unlock() {
     const ctx = this._ensureContext();
     if (ctx && ctx.state === 'suspended') ctx.resume();
+    this.startMusic();
   }
 
   setMuted(muted) {
     this.muted = muted;
     localStorage.setItem(MUTE_KEY, String(muted));
-    if (muted) this.stopAmbient();
+    if (muted) {
+      this.stopAmbient();
+      this._musicWasPlaying = this._musicPlaying || this._musicStarting;
+      this.stopMusic();
+    } else if (this._musicWasPlaying) {
+      this._musicWasPlaying = false;
+      this.startMusic();
+    }
   }
 
   toggleMuted() {
@@ -119,6 +157,24 @@ export class SoundEngine {
     this._tone({ freq: 180, freqEnd: 70, duration: 0.28, type: 'square', gain: 0.16 });
   }
 
+  /** Bright, rewarding chime for flying through a special ring -- an ascending major
+   *  interval, deliberately pleasant and distinct from both playRingPass (amber, pitch
+   *  scales with tier) and playRedRingHit (harsh noise burst). */
+  playSpecialRingHit() {
+    this._tone({ freq: 720, duration: 0.14, type: 'sine', gain: 0.14 });
+    this._tone({ freq: 1080, duration: 0.2, type: 'sine', gain: 0.11, delay: 0.05 });
+    this._tone({ freq: 1440, duration: 0.22, type: 'triangle', gain: 0.07, delay: 0.09 });
+  }
+
+  /** Short shimmering arpeggio for a combo shield absorbing a break -- distinct from
+   *  playSpecialRingHit (awarding the shield) and playComboBreak/playRedRingHit (an
+   *  unabsorbed break), so "saved!" reads as its own, more relieved kind of good. */
+  playShieldSaved() {
+    this._tone({ freq: 520, duration: 0.1, type: 'sine', gain: 0.1 });
+    this._tone({ freq: 780, duration: 0.12, type: 'sine', gain: 0.1, delay: 0.06 });
+    this._tone({ freq: 1040, duration: 0.16, type: 'sine', gain: 0.09, delay: 0.12 });
+  }
+
   /** Light celebratory chime for a ring-count or distance milestone -- a quick two-note
    *  rise, deliberately smaller than playNewBest() so a genuine new best still stands out. */
   playMilestone() {
@@ -177,5 +233,183 @@ export class SoundEngine {
       osc2.stop(now + 0.45);
     }
     this._ambientNodes = null;
+  }
+
+  /** Fetches + decodes the background track once, sharing the in-flight promise across
+   *  callers. Never throws -- a missing/blocked file just means music silently never
+   *  starts, per the no-console-errors requirement. */
+  _loadMusicBuffer() {
+    if (this._musicBuffer) return Promise.resolve(this._musicBuffer);
+    if (this._musicBufferPromise) return this._musicBufferPromise;
+    const ctx = this._ensureContext();
+    if (!ctx) return Promise.resolve(null);
+
+    this._musicBufferPromise = fetch(MUSIC_URL)
+      .then((res) => res.arrayBuffer())
+      .then((data) => ctx.decodeAudioData(data))
+      .then((buffer) => {
+        this._musicBuffer = buffer;
+        return buffer;
+      })
+      .catch(() => null);
+    return this._musicBufferPromise;
+  }
+
+  /** Starts (or, if already playing/loading, no-ops) the looping background track. Safe
+   *  to call repeatedly from multiple gesture listeners -- see UI._setupAudioUnlock. */
+  startMusic() {
+    if (this.muted) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (this._musicPlaying || this._musicStarting) return;
+    this._musicStarting = true;
+    this._musicRequested = true;
+
+    if (!this._musicMasterGain) {
+      this._musicMasterGain = ctx.createGain();
+      this._musicMasterGain.gain.value = 0;
+      this._musicMasterGain.connect(ctx.destination);
+    }
+
+    this._loadMusicBuffer().then((buffer) => {
+      this._musicStarting = false;
+      // Bail if muted/stopped while the fetch+decode was in flight -- startMusic() may
+      // be called again well before the file is ready.
+      if (!buffer || this.muted || !this._musicRequested) return;
+
+      this._musicPlaying = true;
+      this._musicDucked = false;
+      const now = ctx.currentTime;
+      this._musicMasterGain.gain.cancelScheduledValues(now);
+      this._musicMasterGain.gain.setValueAtTime(this._musicMasterGain.gain.value, now);
+      this._musicMasterGain.gain.linearRampToValueAtTime(
+        CONFIG.music.volume * this._musicVolumeScale,
+        now + CONFIG.music.fadeInDuration,
+      );
+
+      this._queueMusicLoop(now);
+    });
+  }
+
+  /** Schedules one pass of the track starting at `startTime`, with its own gain envelope
+   *  that fades in/out over crossfadeDuration, then schedules the next pass to begin
+   *  crossfadeDuration seconds before this one ends -- so consecutive passes overlap
+   *  briefly instead of hard-cutting at the loop point (the source file is a full track
+   *  with its own intro/outro, not an authored seamless loop). */
+  _queueMusicLoop(startTime) {
+    const ctx = this.ctx;
+    const buffer = this._musicBuffer;
+    const duration = buffer.duration;
+    const crossfade = Math.min(CONFIG.music.crossfadeDuration, duration / 2);
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gainNode = ctx.createGain();
+    gainNode.gain.setValueAtTime(0, startTime);
+    gainNode.gain.linearRampToValueAtTime(1, startTime + crossfade);
+    gainNode.gain.setValueAtTime(1, startTime + duration - crossfade);
+    gainNode.gain.linearRampToValueAtTime(0, startTime + duration);
+
+    source.connect(gainNode).connect(this._musicMasterGain);
+    source.start(startTime);
+    source.stop(startTime + duration + 0.05);
+
+    const entry = { source };
+    this._musicSources.push(entry);
+    source.onended = () => {
+      this._musicSources = this._musicSources.filter((s) => s !== entry);
+    };
+
+    const nextStart = startTime + duration - crossfade;
+    // Fire the JS scheduling call ~1s ahead of when the next source needs to start,
+    // rather than exactly then, so setTimeout jitter can't leave an audible gap.
+    const delayMs = Math.max(0, (nextStart - ctx.currentTime - 1) * 1000);
+    this._musicTimer = setTimeout(() => {
+      if (this._musicPlaying) this._queueMusicLoop(nextStart);
+    }, delayMs);
+  }
+
+  /** Fades the music out and stops it. Idempotent. */
+  stopMusic() {
+    this._musicRequested = false;
+    this._musicPlaying = false;
+    this._musicStarting = false;
+    if (this._musicTimer) {
+      clearTimeout(this._musicTimer);
+      this._musicTimer = null;
+    }
+    if (!this.ctx || !this._musicMasterGain) return;
+
+    const now = this.ctx.currentTime;
+    const fadeOut = 0.4;
+    this._musicMasterGain.gain.cancelScheduledValues(now);
+    this._musicMasterGain.gain.setValueAtTime(this._musicMasterGain.gain.value, now);
+    this._musicMasterGain.gain.linearRampToValueAtTime(0, now + fadeOut);
+
+    const sources = this._musicSources;
+    this._musicSources = [];
+    for (const { source } of sources) {
+      try {
+        source.stop(now + fadeOut + 0.05);
+      } catch {
+        // already stopped/ended
+      }
+    }
+  }
+
+  /** Lowers music under the mix -- used for the crash beat and while paused. No-op if
+   *  music isn't currently playing. */
+  duckMusic() {
+    if (!this.ctx || !this._musicMasterGain || !this._musicPlaying) return;
+    this._musicDucked = true;
+    const now = this.ctx.currentTime;
+    this._musicMasterGain.gain.cancelScheduledValues(now);
+    this._musicMasterGain.gain.setValueAtTime(this._musicMasterGain.gain.value, now);
+    this._musicMasterGain.gain.linearRampToValueAtTime(
+      CONFIG.music.duckVolume * this._musicVolumeScale,
+      now + CONFIG.music.duckDuration,
+    );
+  }
+
+  /** Reverses duckMusic() -- smoothly restores the normal mix volume. */
+  restoreMusicVolume() {
+    if (!this.ctx || !this._musicMasterGain || !this._musicPlaying) return;
+    this._musicDucked = false;
+    const now = this.ctx.currentTime;
+    this._musicMasterGain.gain.cancelScheduledValues(now);
+    this._musicMasterGain.gain.setValueAtTime(this._musicMasterGain.gain.value, now);
+    this._musicMasterGain.gain.linearRampToValueAtTime(
+      CONFIG.music.volume * this._musicVolumeScale,
+      now + CONFIG.music.restoreDuration,
+    );
+  }
+
+  /** Current user-set music volume preference, 0..1 (independent of the mute toggle). */
+  getMusicVolume() {
+    return this._musicVolumeScale;
+  }
+
+  /** Live-updates the music volume preference (e.g. from a settings slider) and persists
+   *  it. Ramps the currently-playing gain immediately so dragging the slider previews the
+   *  change, respecting whatever duck state is currently active. */
+  setMusicVolume(fraction) {
+    this._musicVolumeScale = Math.max(0, Math.min(1, fraction));
+    localStorage.setItem(MUSIC_VOLUME_KEY, String(this._musicVolumeScale));
+    if (!this.ctx || !this._musicMasterGain || !this._musicPlaying) return;
+
+    const now = this.ctx.currentTime;
+    const base = this._musicDucked ? CONFIG.music.duckVolume : CONFIG.music.volume;
+    this._musicMasterGain.gain.cancelScheduledValues(now);
+    this._musicMasterGain.gain.setValueAtTime(this._musicMasterGain.gain.value, now);
+    this._musicMasterGain.gain.linearRampToValueAtTime(base * this._musicVolumeScale, now + 0.08);
+  }
+
+  /** Fully tears down the music graph -- called from UI.dispose(). */
+  disposeMusic() {
+    this.stopMusic();
+    if (this._musicMasterGain) {
+      this._musicMasterGain.disconnect();
+      this._musicMasterGain = null;
+    }
   }
 }

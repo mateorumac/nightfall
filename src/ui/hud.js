@@ -26,6 +26,10 @@ export class Hud {
     this.dangerVignette = document.getElementById('danger-vignette');
     this.dangerWarning = document.getElementById('danger-warning');
     this.redRingFlash = document.getElementById('redring-flash');
+    this.specialFlash = document.getElementById('special-flash');
+    this.shieldFlash = document.getElementById('shield-flash');
+    this.comboShieldEl = document.getElementById('combo-shield');
+    this.shieldCountEl = document.getElementById('shield-count');
 
     this.speedEl = document.getElementById('hud-speed');
     this.speedFillEl = document.getElementById('hud-speed-fill');
@@ -68,6 +72,8 @@ export class Hud {
     this.dangerVignette.hidden = true;
     this.dangerWarning.hidden = true;
     this.redRingFlash.hidden = true;
+    this.specialFlash.hidden = true;
+    this.shieldFlash.hidden = true;
   }
 
   reset() {
@@ -79,14 +85,22 @@ export class Hud {
     this._locked = false;
     this.reticle.classList.remove('locked');
     this.reticle.classList.remove('hazard');
+    this.reticle.classList.remove('special');
     this.ringIndicator.classList.remove('hazard');
+    this.ringIndicator.classList.remove('special');
     this.redRingFlash.classList.remove('flashing');
     this.redRingFlash.hidden = true;
+    this.specialFlash.classList.remove('flashing');
+    this.specialFlash.hidden = true;
+    this.shieldFlash.classList.remove('flashing');
+    this.shieldFlash.hidden = true;
 
     this.comboBadge.classList.remove('visible', 'pop', 'break');
     this.comboBadge.dataset.tier = '0';
     this.comboMultEl.textContent = 'x1';
     this.comboStreakEl.textContent = '0 combo';
+    this.comboShieldEl.classList.remove('active', 'saved');
+    this.shieldCountEl.textContent = '0';
 
     this._toastQueue.length = 0;
     this._toastShowing = false;
@@ -141,12 +155,16 @@ export class Hud {
       this.ringIndicator.hidden = true;
       this._setLocked(false);
       this.reticle.classList.remove('hazard');
+      this.reticle.classList.remove('special');
       this.ringIndicator.classList.remove('hazard');
+      this.ringIndicator.classList.remove('special');
       return;
     }
 
     this.reticle.classList.toggle('hazard', nextRing.hazard);
+    this.reticle.classList.toggle('special', nextRing.special);
     this.ringIndicator.classList.toggle('hazard', nextRing.hazard);
+    this.ringIndicator.classList.toggle('special', nextRing.special);
 
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -252,6 +270,49 @@ export class Hud {
     this.redRingFlash.classList.remove('flashing');
     void this.redRingFlash.offsetWidth;
     this.redRingFlash.classList.add('flashing');
+  }
+
+  /** Feedback for flying through a special reward ring: a bright chime, a cyan screen
+   *  flash distinct from redRingHit's danger-colored one, and (if this hit stacked a
+   *  shield rather than banking points -- see RingCourse._hitSpecialRing) updating the
+   *  persistent shield indicator on the combo badge to show the current count. */
+  specialRingHit({ shields = 0 } = {}) {
+    this.sound?.playSpecialRingHit();
+
+    this.specialFlash.hidden = false;
+    this.specialFlash.classList.remove('flashing');
+    void this.specialFlash.offsetWidth;
+    this.specialFlash.classList.add('flashing');
+
+    this.shieldCountEl.textContent = String(shields);
+    this.comboShieldEl.classList.toggle('active', shields > 0);
+  }
+
+  /** Feedback for a combo shield absorbing a break: a distinct "saved!" sound and flash,
+   *  plus a one-shot flourish on the shield indicator -- fired instead of (never alongside)
+   *  comboBreak()'s own sound/animation, since RingCourse.breakCombo only ever emits one of
+   *  onShieldConsumed/onComboBreak per break. `shields` is the count remaining AFTER this
+   *  one was consumed: the indicator settles back to 'active' showing it if any are left,
+   *  or turns off entirely if that was the last one. */
+  shieldConsumed({ shields = 0 } = {}) {
+    this.sound?.playShieldSaved();
+
+    this.shieldFlash.hidden = false;
+    this.shieldFlash.classList.remove('flashing');
+    void this.shieldFlash.offsetWidth;
+    this.shieldFlash.classList.add('flashing');
+
+    this.shieldCountEl.textContent = String(shields);
+    this.comboShieldEl.classList.remove('active', 'saved');
+    void this.comboShieldEl.offsetWidth;
+    this.comboShieldEl.classList.add('saved');
+    // A timeout rather than an animationend listener -- the reduced-motion media query
+    // strips the .saved animation entirely, which would otherwise never fire the event
+    // and leave the indicator stuck visible. 480ms matches shield-saved-pop's duration.
+    window.setTimeout(() => {
+      this.comboShieldEl.classList.remove('saved');
+      if (shields > 0) this.comboShieldEl.classList.add('active');
+    }, 480);
   }
 
   miss() {
