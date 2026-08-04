@@ -432,10 +432,10 @@ export class FlightScene {
     this._prevDanger = severity;
   }
 
-  /** Steers toward the nearest upcoming ring instead of flying a fixed pattern. Targets
-   *  the first non-red ring in the buffer -- red rings are hazards the demo flight
-   *  shouldn't fly straight through on the menu screen. Falls back to rings[0] in the
-   *  (very unlikely) case every buffered ring is red. */
+  /** Steers toward the nearest upcoming ring instead of flying a fixed pattern. The
+   *  immediate next ring is always the target -- red ones get an offset dodge point
+   *  instead of their own center (see _redAvoidancePoint) so the demo flight swerves
+   *  around them rather than flying straight through. */
   _autopilotControl() {
     const nextRing = this.ringCourse.rings[0];
     if (!nextRing) return { turn: 0, pitch: 0, boost: false };
@@ -466,25 +466,71 @@ export class FlightScene {
       this.config.flight.pitchClamp
     );
 
-    // Terrain/water safety override -- see CONFIG.autopilot for why this samples ahead of
-    // the aircraft instead of underneath it. Skipped once the target itself is closer than
-    // the lookahead distance: at that range the only "ground" the override would sample is
-    // the target ring's own safe pocket (every ring is placed with a guaranteed minimum
-    // clearance above local ground -- see RingCourse._spawnNext), so the flat minClearance
-    // threshold is the wrong check there. Without this, the override fights the pitch
-    // controller on every low ring near the water, since a legitimately safe close-in dive
-    // toward it still reads as "about to hit the ground" to a blind lookahead.
-    const lookaheadDist = this.aircraft.speed * A.lookaheadTime;
-    if (horizontalDist >= lookaheadDist) {
-      const lookX = this.aircraft.position.x + this.aircraft.forward.x * lookaheadDist;
-      const lookZ = this.aircraft.position.z + this.aircraft.forward.z * lookaheadDist;
-      const groundAhead = Math.max(terrainHeight(lookX, lookZ), 0);
-      const predictedY = this.aircraft.position.y + this.aircraft.forward.y * lookaheadDist;
-      const clearanceAhead = predictedY - groundAhead;
-      if (clearanceAhead < A.minClearance) {
-        const urgency = THREE.MathUtils.clamp(1 - clearanceAhead / A.minClearance, 0, 1);
-        desiredPitch = THREE.MathUtils.lerp(desiredPitch, this.config.flight.pitchClamp, urgency);
-      }
+    // Terrain/water safety override: instead of comparing the aircraft's predicted
+    // altitude against a flat minimum clearance, this compares actual terrain height
+    // AHEAD against the GROUND TREND expected between here and the target -- i.e. "is
+    // there an unexpected bump/ridge in the way", not "is my altitude low". This sidesteps
+    // absolute-altitude reasoning entirely, which matters because desiredPitch above is
+    // already correctly aimed at the target's known-safe altitude (every ring guarantees
+    // rings.minGroundClearance above ITS OWN local ground -- see RingCourse._spawnNext);
+    // the only thing left to guard against is terrain between here and there that the
+    // ring's own placement says nothing about.
+    //
+    // Earlier attempts compared predicted altitude against a threshold instead, extrapolated
+    // either from the aircraft's current (possibly transiently steep) pitch, or along a
+    // straight line to the target with the required margin relaxed by remaining distance or
+    // by proximity to the target. Both produced false pull-ups approaching legitimately low
+    // rings near water (the predicted/interpolated altitude naturally drops toward a low
+    // target's altitude, which a flat or slowly-relaxing threshold can't distinguish from
+    // an actual obstacle) or, once relaxed enough to stop that, went blind to a real ridge
+    // sitting near the target (relaxing by proximity-to-target also relaxes right as the
+    // lookahead point reaches an obstacle that happens to sit close to the target). Ground
+    // TREND, compared against ground SAMPLE, has neither failure mode: a low target sits on
+    // correspondingly low, non-bumpy ground, so the trend already tracks it; an obstacle
+    // reads as a bump above the trend regardless of how far along the approach it's found.
+    // Sampled at several points across the lookahead segment (not just its far end) and
+    // reduced to the WORST bump found, not just the one at the tip -- a single sample at a
+    // fixed lookahead distance sweeps past an obstacle's summit before the aircraft itself
+    // has physically cleared it (the sample point advances at the same rate the aircraft
+    // does, always ~lookaheadTime seconds ahead), so the signal would otherwise drop and
+    // let the pitch relax back down while still short of the peak. Sampling the whole
+    // segment keeps the peak "in view" for the entire time it's ahead of the aircraft, not
+    // just the instant the lookahead tip happens to land on it.
+    // A second, absolute check rides alongside the trend check at every sample: never let
+    // the interpolated altitude come within rings.minGroundClearance of the actual sampled
+    // ground, full stop. The trend check's baseline (groundAtAircraft) is read fresh from
+    // the aircraft's current position every frame, so once already partway up an obstacle's
+    // own flank, a rising trend can partly absorb the climb still ahead and under-react;
+    // this hard floor -- the same minimum every ring itself is held to -- backstops that.
+    const targetDx = target.x - this.aircraft.position.x;
+    const targetDy = target.y - this.aircraft.position.y;
+    const targetDz = target.z - this.aircraft.position.z;
+    const targetDist = Math.max(Math.hypot(targetDx, targetDz), 1);
+    const lookDist = Math.min(this.aircraft.speed * A.lookaheadTime, targetDist);
+    const groundAtAircraft = Math.max(terrainHeight(this.aircraft.position.x, this.aircraft.position.z), 0);
+    const groundAtTarget = Math.max(terrainHeight(target.x, target.z), 0);
+    const minGroundClearance = this.config.rings.minGroundClearance;
+
+    let urgency = 0;
+    for (let s = 1; s <= A.lookaheadSamples; s++) {
+      const sampleDist = (lookDist * s) / A.lookaheadSamples;
+      const st = sampleDist / targetDist;
+      const sampleX = this.aircraft.position.x + targetDx * st;
+      const sampleZ = this.aircraft.position.z + targetDz * st;
+      const groundAtSample = Math.max(terrainHeight(sampleX, sampleZ), 0);
+
+      const expectedGroundTrend = THREE.MathUtils.lerp(groundAtAircraft, groundAtTarget, st);
+      const bumpUrgency = THREE.MathUtils.clamp((groundAtSample - expectedGroundTrend) / A.minClearance, 0, 1);
+
+      const expectedY = this.aircraft.position.y + targetDy * st;
+      const floorClearance = expectedY - groundAtSample;
+      const floorUrgency = THREE.MathUtils.clamp(1 - floorClearance / minGroundClearance, 0, 1);
+
+      urgency = Math.max(urgency, bumpUrgency, floorUrgency);
+    }
+
+    if (urgency > 0) {
+      desiredPitch = THREE.MathUtils.lerp(desiredPitch, this.config.flight.pitchClamp, urgency);
     }
 
     const pitch = THREE.MathUtils.clamp((desiredPitch - this.aircraft.pitch) * A.pitchGain, -1, 1);

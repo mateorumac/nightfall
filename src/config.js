@@ -287,8 +287,14 @@ export const CONFIG = {
     // predicted ground clearance, the autopilot blends its pitch target toward a hard
     // climb instead of the ring, so the demo flight never visibly dives into a mountain
     // or the sea chasing a ring on the far side of one.
+    // Also doubles as the bump-above-ground-trend (world units) at which the terrain
+    // safety override reaches full climb urgency -- see _autopilotControl.
     minClearance: 45,
     lookaheadTime: 1.8,
+    // Number of points sampled across the lookahead segment (not just its far end) for the
+    // terrain-safety override -- keeps a real obstacle "in view" for as long as it's ahead
+    // of the aircraft, not just the single instant the lookahead tip happens to land on it.
+    lookaheadSamples: 4,
     // How far to the side of a red ring's center (as a multiple of rings.radius) the
     // autopilot aims when the immediate next ring is a hazard -- steers wide of it instead
     // of picking a farther target and flying straight through it anyway (see
