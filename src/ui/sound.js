@@ -111,6 +111,14 @@ export class SoundEngine {
     this._tone({ freq: 340, freqEnd: 160, duration: 0.22, type: 'triangle', gain: 0.08 });
   }
 
+  /** Harsh, distinct warning SFX for flying through a red hazard ring -- deliberately
+   *  more abrasive than playMiss()/playComboBreak() so a hazard hit reads as
+   *  unambiguously bad, even though no score is lost. */
+  playRedRingHit() {
+    this._noise({ duration: 0.22, gain: 0.22, filterFreq: 900 });
+    this._tone({ freq: 180, freqEnd: 70, duration: 0.28, type: 'square', gain: 0.16 });
+  }
+
   /** Light celebratory chime for a ring-count or distance milestone -- a quick two-note
    *  rise, deliberately smaller than playNewBest() so a genuine new best still stands out. */
   playMilestone() {

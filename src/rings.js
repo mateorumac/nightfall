@@ -5,16 +5,22 @@ import { multiplierForCombo } from './comboMath.js';
 
 const R = CONFIG.rings;
 
-function buildRingMesh() {
+const AMBER_EMISSIVE_INTENSITY = 1.4;
+
+function buildRingMesh(kind) {
   const group = new THREE.Group();
+  const isRed = kind === 'red';
+  const RR = CONFIG.redRings;
+  const color = isRed ? RR.color : CONFIG.colors.accent;
+  const tubeRadius = isRed ? R.tubeRadius * RR.tubeScale : R.tubeRadius;
 
   // Bloom (see postfx.js) now provides the glow around the emissive core, so there's
   // no need for a separate fake additive halo mesh.
-  const coreGeo = new THREE.TorusGeometry(R.radius, R.tubeRadius, R.radialSegments, R.tubularSegments);
+  const coreGeo = new THREE.TorusGeometry(R.radius, tubeRadius, R.radialSegments, R.tubularSegments);
   const coreMat = new THREE.MeshStandardMaterial({
-    color: CONFIG.colors.accent,
-    emissive: CONFIG.colors.accent,
-    emissiveIntensity: 1.4,
+    color,
+    emissive: color,
+    emissiveIntensity: isRed ? RR.emissiveIntensity : AMBER_EMISSIVE_INTENSITY,
     metalness: 0.2,
     roughness: 0.3,
     toneMapped: false,
@@ -26,12 +32,13 @@ function buildRingMesh() {
 }
 
 class Ring {
-  constructor(scene, center, axis) {
-    const built = buildRingMesh();
+  constructor(scene, center, axis, kind = 'amber') {
+    const built = buildRingMesh(kind);
     this.group = built.group;
     this._geometries = built.geometries;
     this._materials = built.materials;
 
+    this.kind = kind;
     this.center = center.clone();
     this.axis = axis.clone().normalize();
 
@@ -40,6 +47,15 @@ class Ring {
     scene.add(this.group);
 
     this.resolved = false;
+  }
+
+  /** Animates the hazard-light emissive pulse for red rings; no-op for amber -- this is
+   *  purely cosmetic and never touches R.radius, so it can't affect hit detection. */
+  update(now) {
+    if (this.kind !== 'red') return;
+    const RR = CONFIG.redRings;
+    const pulse = RR.emissiveIntensity + Math.sin(now * 0.001 * RR.pulseSpeed) * RR.pulseAmount;
+    this._materials[0].emissiveIntensity = Math.max(pulse, 0.2);
   }
 
   dispose(scene) {
@@ -61,6 +77,7 @@ export class RingCourse {
     this.onMiss = null;
     this.onComboIncrement = null;
     this.onComboBreak = null;
+    this.onRedRingHit = null;
     this.onMultiplierTierUp = null;
     this.reset(new THREE.Vector3(0, 140, 0), 0);
   }
@@ -103,12 +120,18 @@ export class RingCourse {
     const centerY = ground + R.clearance + (Math.random() * 2 - 1) * R.verticalVariation;
     const center = new THREE.Vector3(this.cursor.x, Math.max(centerY, ground + R.tubeRadius * 3), this.cursor.z);
 
-    const ring = new Ring(this.scene, center, dir);
+    // Never place two red rings back to back -- roll red only if the most recently
+    // spawned ring wasn't already one.
+    const prevKind = this.rings[this.rings.length - 1]?.kind;
+    const kind = prevKind !== 'red' && Math.random() < CONFIG.redRings.spawnChance ? 'red' : 'amber';
+    const ring = new Ring(this.scene, center, dir, kind);
     this.rings.push(ring);
   }
 
   update(planePosition) {
     if (this.rings.length === 0) return;
+    for (const r of this.rings) r.update(this._clockNow());
+
     const ring = this.rings[0];
 
     const toPlane = planePosition.clone().sub(ring.center);
@@ -119,19 +142,24 @@ export class RingCourse {
 
     if (prevAlong < 0 && along >= 0) {
       const lateral = toPlane.clone().addScaledVector(ring.axis, -along).length();
-      if (lateral < R.radius) {
+      const throughCenter = lateral < R.radius;
+      if (ring.kind === 'red') {
+        if (throughCenter) this._hitRedRing(ring);
+        // else: avoided -- red rings are obstacles to dodge, not gates to miss.
+      } else if (throughCenter) {
         this._passRing();
       } else {
         this._missRing();
       }
       this._advance();
     } else if (Math.abs(along) > R.strayDistance) {
-      // Player strayed/turned away without ever crossing this ring's plane -- it's
-      // abandoned, not resolved. Counts as a miss (breaks the combo) same as flying
-      // through off-center, otherwise a player could dodge a combo break just by veering
-      // away instead of flying through. Only the front, in-progress ring counts as
-      // "attempted" -- the rest of the discarded buffer never was.
-      this._missRing();
+      // Player strayed/turned away without ever crossing this ring's plane. For amber
+      // this is an abandoned attempt (counts as a miss, same as flying through
+      // off-center) -- otherwise a player could dodge a combo break just by veering away
+      // instead of flying through. For red it's just successfully avoiding a hazard --
+      // no penalty. Only the front, in-progress ring counts as "attempted" -- the rest of
+      // the discarded buffer never was.
+      if (ring.kind !== 'red') this._missRing();
       this._reseedAhead(planePosition);
     } else {
       ring._prevAlong = along;
@@ -160,6 +188,14 @@ export class RingCourse {
   _missRing() {
     this.onMiss?.();
     this.breakCombo('miss');
+  }
+
+  /** Flying through a red hazard ring: no score change, just breaks the streak (the same
+   *  public breakCombo() amber misses use) plus a distinct event so other features (sound,
+   *  screen flash, and future ones) can react to a hit specifically. */
+  _hitRedRing(ring) {
+    this.onRedRingHit?.({ position: ring.center.clone() });
+    this.breakCombo('redRing');
   }
 
   /** Public so future red/special rings can break the combo directly. No-ops at zero

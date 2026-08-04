@@ -25,6 +25,7 @@ export class Hud {
     this.ringDistanceEl = document.getElementById('ring-distance');
     this.dangerVignette = document.getElementById('danger-vignette');
     this.dangerWarning = document.getElementById('danger-warning');
+    this.redRingFlash = document.getElementById('redring-flash');
 
     this.speedEl = document.getElementById('hud-speed');
     this.speedFillEl = document.getElementById('hud-speed-fill');
@@ -66,6 +67,7 @@ export class Hud {
     this.ringIndicator.hidden = true;
     this.dangerVignette.hidden = true;
     this.dangerWarning.hidden = true;
+    this.redRingFlash.hidden = true;
   }
 
   reset() {
@@ -76,6 +78,10 @@ export class Hud {
     this.distanceEl.textContent = formatDistance(0, CONFIG.distance);
     this._locked = false;
     this.reticle.classList.remove('locked');
+    this.reticle.classList.remove('hazard');
+    this.ringIndicator.classList.remove('hazard');
+    this.redRingFlash.classList.remove('flashing');
+    this.redRingFlash.hidden = true;
 
     this.comboBadge.classList.remove('visible', 'pop', 'break');
     this.comboBadge.dataset.tier = '0';
@@ -86,7 +92,7 @@ export class Hud {
     this._toastShowing = false;
     if (this._toastTimeoutId) window.clearTimeout(this._toastTimeoutId);
     this._toastTimeoutId = null;
-    this.milestoneToast.classList.remove('show', 'new-best');
+    this.milestoneToast.classList.remove('show', 'new-best', 'hazard');
   }
 
   updateStats({ speed, altitude, score, time, distance, nextRing }) {
@@ -134,8 +140,13 @@ export class Hud {
     if (!nextRing) {
       this.ringIndicator.hidden = true;
       this._setLocked(false);
+      this.reticle.classList.remove('hazard');
+      this.ringIndicator.classList.remove('hazard');
       return;
     }
+
+    this.reticle.classList.toggle('hazard', nextRing.hazard);
+    this.ringIndicator.classList.toggle('hazard', nextRing.hazard);
 
     const w = window.innerWidth;
     const h = window.innerHeight;
@@ -191,27 +202,56 @@ export class Hud {
   }
 
   comboIncrement({ combo, multiplier }) {
-    this.comboBadge.classList.add('visible');
-    this.comboBadge.dataset.tier = String(multiplier - 1);
-    this.comboMultEl.textContent = `x${multiplier}`;
-    this.comboStreakEl.textContent = `${combo} combo`;
+    // The badge only starts showing once a streak is actually established (2+
+    // consecutive rings) -- a single ring pass shouldn't read as "a combo".
+    if (combo >= 2) {
+      this.comboBadge.classList.add('visible');
+      this.comboBadge.dataset.tier = String(multiplier - 1);
+      this.comboMultEl.textContent = `x${multiplier}`;
+      this.comboStreakEl.textContent = `${combo} combo`;
 
-    this.comboBadge.classList.remove('pop');
-    void this.comboBadge.offsetWidth;
-    this.comboBadge.classList.add('pop');
+      this.comboBadge.classList.remove('pop');
+      void this.comboBadge.offsetWidth;
+      this.comboBadge.classList.add('pop');
+    }
 
     this.sound?.playRingPass(multiplier);
   }
 
-  comboBreak() {
+  comboBreak(reason) {
+    // If the streak never reached 2, the badge was never shown (see comboIncrement) --
+    // the break flourish's animation briefly forces opacity back to 1, so skip it
+    // entirely rather than flashing a badge the player never saw appear.
+    const wasVisible = this.comboBadge.classList.contains('visible');
+
     this.comboBadge.classList.remove('break');
     void this.comboBadge.offsetWidth;
-    this.comboBadge.classList.add('break');
+    if (wasVisible) this.comboBadge.classList.add('break');
+    // Hide it once lost -- it only reappears once a new streak reaches 2 again (see
+    // comboIncrement). The break animation above still plays out over its own 480ms
+    // before this transitions the badge to opacity 0.
+    this.comboBadge.classList.remove('visible');
     this.comboBadge.dataset.tier = '0';
     this.comboMultEl.textContent = 'x1';
     this.comboStreakEl.textContent = '0 combo';
 
-    this.sound?.playComboBreak();
+    // A red-ring hit plays its own dedicated (harsher) sound via redRingHit() -- skip
+    // the generic combo-break tone here so the two don't layer on top of each other.
+    if (reason !== 'redRing') this.sound?.playComboBreak();
+  }
+
+  /** Feedback for flying through a red hazard ring: a harsh dedicated sound plus a
+   *  brief, mild red screen flash -- distinct from the crash flash (shorter, lower peak
+   *  opacity, see style.css) so it reads as clearly "bad" without feeling as punishing
+   *  as an actual crash. The combo-badge break animation is driven separately, through
+   *  the existing onComboBreak -> comboBreak() path. */
+  redRingHit() {
+    this.sound?.playRedRingHit();
+
+    this.redRingFlash.hidden = false;
+    this.redRingFlash.classList.remove('flashing');
+    void this.redRingFlash.offsetWidth;
+    this.redRingFlash.classList.add('flashing');
   }
 
   miss() {
@@ -236,6 +276,7 @@ export class Hud {
 
     this.milestoneToastTextEl.textContent = text;
     this.milestoneToast.classList.toggle('new-best', variant === 'newBest');
+    this.milestoneToast.classList.toggle('hazard', variant === 'hazard');
 
     this.milestoneToast.classList.remove('show');
     void this.milestoneToast.offsetWidth;

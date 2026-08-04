@@ -23,6 +23,7 @@ function makeCourse() {
   const passes = CONFIG.rings.bufferCount; // course keeps re-seeding, pass this many times
   for (let i = 0; i < passes; i++) {
     const ring = course.rings[0];
+    ring.kind = 'amber'; // this suite exercises amber-only behavior; rings spawn with a random kind
     const before = ring.center.clone().addScaledVector(ring.axis, -1);
     const after = ring.center.clone().addScaledVector(ring.axis, 1);
     course.update(before); // prime prevAlong on the negative side
@@ -92,6 +93,7 @@ function makeCourse() {
   course.onComboBreak = () => breakCount++;
 
   const ring = course.rings[0];
+  ring.kind = 'amber'; // this suite exercises amber-only behavior; rings spawn with a random kind
   // Cross the ring's plane, but far enough off-axis (beyond R.radius) to count as a miss.
   // Ring axes are always horizontal (spawned with y = 0), so crossing with world-up is
   // always well-defined and always exactly perpendicular to axis -- unlike a fixed guess
@@ -126,6 +128,7 @@ function makeCourse() {
   course.onComboBreak = () => breakCount++;
 
   const ring = course.rings[0];
+  ring.kind = 'amber'; // this suite exercises amber-only behavior; rings spawn with a random kind
   // Stay on the negative side (never cross) but move far enough that |along| exceeds
   // strayDistance -- this is the "player turned away / abandoned the ring" path.
   const far = ring.center.clone().addScaledVector(ring.axis, -(CONFIG.rings.strayDistance + 50));

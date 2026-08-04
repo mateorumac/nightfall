@@ -37,6 +37,7 @@ export class FlightScene {
       onComboIncrement: config.onComboIncrement ?? (() => {}),
       onComboBreak: config.onComboBreak ?? (() => {}),
       onMultiplierTierUp: config.onMultiplierTierUp ?? (() => {}),
+      onRedRingHit: config.onRedRingHit ?? (() => {}),
       onAltitudeDanger: config.onAltitudeDanger ?? (() => {}),
     };
     this._prevDanger = 0;
@@ -122,6 +123,9 @@ export class FlightScene {
     };
     this.ringCourse.onMultiplierTierUp = (payload) => {
       if (this.state === 'playing') this.callbacks.onMultiplierTierUp(payload);
+    };
+    this.ringCourse.onRedRingHit = (payload) => {
+      if (this.state === 'playing') this.callbacks.onRedRingHit(payload);
     };
 
     this.chaseCamera = new ChaseCamera(this.camera);
@@ -281,8 +285,7 @@ export class FlightScene {
       } else {
         control = this._autopilotControl();
       }
-      this.aircraft.update(dt, control);
-      this.aircraft.crashed = false; // intro flight never "crashes" the UI
+      this.aircraft.update(dt, control, { skipCrash: true });
       this.ringCourse.update(this.aircraft.position); // keeps the course ahead of the autopilot
     } else if (this.state === 'playing') {
       control = this.input.get();
@@ -353,6 +356,7 @@ export class FlightScene {
       behindCamera,
       visible: onScreen,
       distance,
+      hazard: ring.kind === 'red',
     };
   }
 
@@ -367,9 +371,12 @@ export class FlightScene {
     this._prevDanger = severity;
   }
 
-  /** Steers toward the nearest upcoming ring instead of flying a fixed pattern. */
+  /** Steers toward the nearest upcoming ring instead of flying a fixed pattern. Targets
+   *  the first non-red ring in the buffer -- red rings are hazards the demo flight
+   *  shouldn't fly straight through on the menu screen. Falls back to rings[0] in the
+   *  (very unlikely) case every buffered ring is red. */
   _autopilotControl() {
-    const ring = this.ringCourse.rings[0];
+    const ring = this.ringCourse.rings.find((r) => r.kind !== 'red') ?? this.ringCourse.rings[0];
     if (!ring) return { turn: 0, pitch: 0, boost: false };
 
     const A = this.config.autopilot;
@@ -385,11 +392,24 @@ export class FlightScene {
     const turn = THREE.MathUtils.clamp(-headingError * A.headingGain, -1, 1);
 
     const dy = ring.center.y - this.aircraft.position.y;
-    const desiredPitch = THREE.MathUtils.clamp(
+    let desiredPitch = THREE.MathUtils.clamp(
       Math.atan2(dy, horizontalDist),
       -this.config.flight.pitchClamp,
       this.config.flight.pitchClamp
     );
+
+    // Terrain/water safety override -- see CONFIG.autopilot for why this samples ahead
+    // of the aircraft instead of underneath it.
+    const lookX = this.aircraft.position.x + this.aircraft.forward.x * this.aircraft.speed * A.lookaheadTime;
+    const lookZ = this.aircraft.position.z + this.aircraft.forward.z * this.aircraft.speed * A.lookaheadTime;
+    const groundAhead = Math.max(terrainHeight(lookX, lookZ), 0);
+    const predictedY = this.aircraft.position.y + this.aircraft.forward.y * this.aircraft.speed * A.lookaheadTime;
+    const clearanceAhead = predictedY - groundAhead;
+    if (clearanceAhead < A.minClearance) {
+      const urgency = THREE.MathUtils.clamp(1 - clearanceAhead / A.minClearance, 0, 1);
+      desiredPitch = THREE.MathUtils.lerp(desiredPitch, this.config.flight.pitchClamp, urgency);
+    }
+
     const pitch = THREE.MathUtils.clamp((desiredPitch - this.aircraft.pitch) * A.pitchGain, -1, 1);
 
     return { turn, pitch, boost: false };

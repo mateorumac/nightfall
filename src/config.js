@@ -174,6 +174,15 @@ export const CONFIG = {
     strayDistance: 260, // if |along| exceeds this without a crossing, discard + reseed
   },
 
+  redRings: {
+    spawnChance: 0.22, // fraction of newly spawned rings that are red hazards
+    color: 0xff3b3b,
+    emissiveIntensity: 1.6, // slightly hotter base than amber's 1.4 so the pulse reads clearly
+    tubeScale: 1.15, // red ring's tubeRadius = rings.tubeRadius * this -- a shape cue, not just color
+    pulseSpeed: 4.5, // rad/s of the emissive hazard-light pulse
+    pulseAmount: 0.6, // +/- swing around emissiveIntensity
+  },
+
   combo: {
     // Points awarded per ring pass = basePoints * current multiplier. Score itself is
     // never reduced by a miss — only the streak/multiplier resets.
@@ -211,6 +220,14 @@ export const CONFIG = {
     // lazier curves.
     headingGain: 1.6,
     pitchGain: 1.8,
+    // Terrain/water safety override: sampled at lookaheadTime seconds ahead along the
+    // current heading, not at the aircraft's own position -- reacting only once
+    // already low leaves no room to pull up in time. Below minClearance world-units of
+    // predicted ground clearance, the autopilot blends its pitch target toward a hard
+    // climb instead of the ring, so the demo flight never visibly dives into a mountain
+    // or the sea chasing a ring on the far side of one.
+    minClearance: 45,
+    lookaheadTime: 1.8,
   },
 
   camera: {

@@ -23,6 +23,7 @@
       <div id="vignette" aria-hidden="true"></div>
       <div id="danger-vignette" aria-hidden="true" hidden></div>
       <div id="crash-flash" aria-hidden="true" hidden></div>
+      <div id="redring-flash" aria-hidden="true" hidden></div>
 
       <!-- In-flight HUD -->
       <div id="hud" class="hud" hidden>
@@ -103,14 +104,25 @@
           <p class="eyebrow">Arcade Flight</p>
           <h1 id="intro-title" class="display-title">Nightfall</h1>
           <p id="intro-desc" class="tagline">
-            Fly through the amber rings to score. The sea and the mountains don't forgive.
+            Chase the amber rings, dodge the red ones. The sea and the mountains don't forgive.
           </p>
           <button id="start-btn" class="btn btn-primary" aria-label="Take off and start flying">
             <span>Take Off</span>
           </button>
-          <p id="best-score" class="best-score" hidden>Best&nbsp;<span id="best-score-value">0</span></p>
-          <p id="best-combo" class="best-stat-line" hidden>Best Combo&nbsp;<span id="best-combo-value">x1 · 0</span></p>
-          <p id="best-distance" class="best-stat-line" hidden>Best Distance&nbsp;<span id="best-distance-value">0 m</span></p>
+          <div class="best-stats">
+            <div id="best-score" class="best-stat" hidden>
+              <span class="best-stat-value" id="best-score-value">0</span>
+              <span class="best-stat-label">Best</span>
+            </div>
+            <div id="best-combo" class="best-stat" hidden>
+              <span class="best-stat-value" id="best-combo-value">x1 · 0</span>
+              <span class="best-stat-label">Best Combo</span>
+            </div>
+            <div id="best-distance" class="best-stat" hidden>
+              <span class="best-stat-value" id="best-distance-value">0 m</span>
+              <span class="best-stat-label">Best Distance</span>
+            </div>
+          </div>
         </div>
 
         <div class="controls-footer">

@@ -296,8 +296,14 @@ export class Aircraft {
     this._syncMesh();
   }
 
-  /** Advances flight state. Returns true if the aircraft crashed this frame. */
-  update(dt, control) {
+  /** Advances flight state. Returns true if the aircraft crashed this frame.
+   *  `opts.skipCrash` runs physics with no collision test at all (not even a check that
+   *  never surfaces the result) -- used by the intro autopilot cinematic, which used to
+   *  run the normal crash test and then just discard a true result, but the crash test
+   *  itself snaps the aircraft's y down onto the terrain/water surface as its side
+   *  effect, so the plane visibly sank into the ground for a frame before the discarded
+   *  flag let it carry on. Skipping the test outright avoids that snap entirely. */
+  update(dt, control, opts = {}) {
     if (this.crashed) return true;
 
     const targetSpeed = control.boost ? F.boostSpeed : F.cruiseSpeed;
@@ -324,6 +330,11 @@ export class Aircraft {
     const floor = Math.max(terrainHeight(this.position.x, this.position.z), 0);
     const ceiling = floor + F.maxAltitude;
     if (this.position.y > ceiling) this.position.y = ceiling;
+
+    if (opts.skipCrash) {
+      this._syncMesh(euler, floor);
+      return false;
+    }
 
     // Crash test: sample the SAME terrainHeight() the mesh renders from at points
     // matching the aircraft's real footprint (nose/tail/wingtips, from its bounding box —

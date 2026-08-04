@@ -135,11 +135,22 @@ export class UI {
   }
 
   comboBreak(payload) {
-    this.hud.comboBreak(payload);
+    this.hud.comboBreak(payload?.reason);
+
+    if (payload?.reason === 'redRing' && payload.brokenCombo > 0) {
+      this.hud.showMilestoneToast('COMBO RESET', 'hazard');
+    }
   }
 
   miss() {
     this.hud.miss();
+  }
+
+  /** payload ({ position }) is currently unused here beyond triggering feedback --
+   *  kept on the signature since RingCourse already emits it, for future features
+   *  (e.g. a world-space effect at the hit location) to consume without re-plumbing. */
+  redRingHit(payload) {
+    this.hud.redRingHit();
   }
 
   altitudeDanger(severity) {

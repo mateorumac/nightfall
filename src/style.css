@@ -163,6 +163,28 @@ body {
   100% { opacity: 0; }
 }
 
+#redring-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  background: var(--danger);
+  opacity: 0;
+}
+
+#redring-flash.flashing {
+  animation: redring-flash-anim 260ms var(--ease-out);
+}
+
+#redring-flash[hidden] {
+  display: none;
+}
+
+@keyframes redring-flash-anim {
+  0% { opacity: 0.4; }
+  100% { opacity: 0; }
+}
+
 /* ---------- Corner chrome ---------- */
 
 .signature {
@@ -570,6 +592,13 @@ body {
   text-shadow: 0 0 28px var(--accent2-glow), 0 0 14px var(--accent-glow);
 }
 
+/* Combo lost to a red hazard ring -- colored to match the red rings themselves
+   (same --danger palette as the redring-flash and hazard reticle). */
+.milestone-toast.hazard span {
+  color: var(--danger);
+  text-shadow: 0 0 24px var(--danger-glow);
+}
+
 .danger-warning {
   position: absolute;
   top: 34%;
@@ -636,6 +665,28 @@ body {
   filter: drop-shadow(0 0 6px var(--accent2-glow));
 }
 
+.reticle.hazard .corner {
+  border-color: var(--danger);
+}
+
+.reticle.hazard.locked .corner {
+  border-color: var(--danger);
+  filter: drop-shadow(0 0 6px var(--danger-glow));
+}
+
+.reticle.hazard::after {
+  content: '!';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--danger);
+  text-shadow: 0 0 6px var(--danger-glow);
+}
+
 @keyframes reticle-lock {
   0% { transform: scale(1.4); }
   100% { transform: scale(1.15); }
@@ -681,6 +732,16 @@ body {
   filter: drop-shadow(0 0 6px var(--accent-glow));
 }
 
+.ring-indicator.hazard .chevron {
+  border-bottom-color: var(--danger);
+  filter: drop-shadow(0 0 8px var(--danger-glow));
+}
+
+.ring-indicator.hazard .chevron::after {
+  border-bottom-color: var(--danger);
+  filter: drop-shadow(0 0 6px var(--danger-glow));
+}
+
 .ring-indicator .ring-distance {
   font-family: var(--font-mono);
   font-size: 10px;
@@ -688,6 +749,15 @@ body {
   background: rgba(6, 8, 13, 0.5);
   padding: 1px 5px;
   border-radius: 3px;
+}
+
+.ring-indicator.hazard .ring-distance {
+  color: var(--danger);
+}
+
+.ring-indicator.hazard .ring-distance::before {
+  content: '! ';
+  font-weight: 700;
 }
 
 /* ---------- Screens (intro / crash) ---------- */
@@ -712,20 +782,29 @@ body {
   opacity: 0;
 }
 
-/* Intro */
+/* Intro -- content lives in a left column so the center stays clear for the
+   autopilot flight happening live in the 3D scene behind this overlay. */
 
 .screen-intro {
-  justify-content: flex-start;
-  padding-top: min(16vh, 140px);
-  text-align: center;
+  justify-content: center;
+  align-items: flex-start;
+  text-align: left;
+  background: linear-gradient(
+    100deg,
+    rgba(6, 8, 13, 0.82) 0%,
+    rgba(6, 8, 13, 0.6) 32%,
+    rgba(6, 8, 13, 0.08) 58%,
+    rgba(6, 8, 13, 0) 72%
+  );
 }
 
 .intro-content {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 18px;
-  padding: 0 24px;
+  padding: 0 24px 0 max(56px, calc(env(safe-area-inset-left) + 40px));
+  max-width: 560px;
 }
 
 .eyebrow {
@@ -779,44 +858,73 @@ body {
   animation: fade-up var(--t-med) var(--ease-out) 540ms forwards;
 }
 
-.best-score,
-.best-stat-line {
-  margin: 4px 0 0;
-  font-family: var(--font-mono);
-  font-size: 14px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-dim);
+.best-stats {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-start;
+  margin: 6px 0 0;
   opacity: 0;
   animation: fade-up var(--t-med) var(--ease-out) 640ms forwards;
 }
 
-.best-score[hidden],
-.best-stat-line[hidden] {
+.best-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 0 20px;
+}
+
+.best-stat:first-child {
+  padding-left: 0;
+}
+
+.best-stat[hidden] {
   display: none;
 }
 
+/* Divider between stats -- only between two that are actually visible, so a
+   first-run player with fewer recorded bests never sees a stray leading rule. */
+.best-stats > .best-stat:not([hidden]) ~ .best-stat:not([hidden]) {
+  border-left: 1px solid rgba(255, 178, 87, 0.25);
+}
+
+.best-stat-value {
+  font-family: var(--font-mono);
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  text-shadow: 0 0 14px var(--accent-glow);
+}
+
+.best-stat-label {
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
 #best-score-value,
-#best-combo-value,
-#best-distance-value,
 #crash-best-combo-value,
 #crash-best-distance-value {
   color: var(--accent);
   font-weight: 600;
 }
 
-/* Controls legend, anchored to the bottom of the intro screen rather than
-   crowding the CTA. */
+/* Controls legend -- anchored to the bottom of the same left column as the
+   rest of the intro content, rather than crowding the CTA above it. */
 .controls-footer {
   position: absolute;
-  left: 50%;
+  left: max(56px, calc(env(safe-area-inset-left) + 40px));
   bottom: max(48px, calc(env(safe-area-inset-bottom) + 32px));
-  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  text-align: center;
+  text-align: left;
 }
 
 .keycaps {
@@ -1115,13 +1223,17 @@ body {
     animation: none;
     opacity: 0;
   }
+  #redring-flash.flashing {
+    animation: none;
+    opacity: 0;
+  }
   .eyebrow,
   .display-title,
   .tagline,
   .screen-intro .btn-primary,
   .keycaps,
   .hint,
-  .best-score,
+  .best-stats,
   .hud-cluster,
   .crash-content,
   .pause-content {
@@ -1174,8 +1286,18 @@ body {
   .stat {
     min-width: 46px;
   }
+  /* Telemetry (speed/altitude) stays top-left; objectives (score/time/distance) moves
+     to the bottom -- side by side at the top, the two panels overlap on narrow phones.
+     Bottom offset clears the corner signature (bottom: 12px, right: 14px in this query). */
   #hud-objectives {
-    right: max(64px, calc(env(safe-area-inset-right) + 52px));
+    top: auto;
+    bottom: max(34px, calc(env(safe-area-inset-bottom) + 30px));
+    right: max(20px, env(safe-area-inset-right));
+  }
+  .combo-badge[data-placement='score'] {
+    top: auto;
+    bottom: calc(max(34px, calc(env(safe-area-inset-bottom) + 30px)) + 68px);
+    right: max(20px, env(safe-area-inset-right));
   }
   .crash-content,
   .pause-content {
@@ -1190,5 +1312,37 @@ body {
   .signature {
     right: 14px;
     bottom: 12px;
+  }
+  /* The side-column intro layout needs width to keep the center clear -- there isn't
+     enough of it on mobile, so revert to the original centered layout there. */
+  .screen-intro {
+    justify-content: flex-start;
+    align-items: center;
+    padding-top: min(14vh, 120px);
+    text-align: center;
+    background: linear-gradient(180deg, rgba(6, 8, 13, 0.25), rgba(6, 8, 13, 0.65));
+  }
+  .intro-content {
+    align-items: center;
+    padding: 0 24px;
+    max-width: none;
+  }
+  .display-title {
+    font-size: clamp(3rem, 15vw, 5rem);
+  }
+  .best-stats {
+    justify-content: center;
+  }
+  .best-stat {
+    align-items: center;
+  }
+  .best-stat:first-child {
+    padding-left: 20px;
+  }
+  .controls-footer {
+    left: 50%;
+    transform: translateX(-50%);
+    align-items: center;
+    text-align: center;
   }
 }
