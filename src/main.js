@@ -12,6 +12,7 @@ const scene = new FlightScene(container, {
   onComboBreak: (payload) => ui.comboBreak(payload),
   onRedRingHit: (payload) => ui.redRingHit(payload),
   onAltitudeDanger: (severity) => ui.altitudeDanger(severity),
+  onImpact: () => ui.impactCrash(),
   onCrash: (result) => ui.showCrash(result),
 });
 

@@ -39,6 +39,7 @@ export class FlightScene {
       onMultiplierTierUp: config.onMultiplierTierUp ?? (() => {}),
       onRedRingHit: config.onRedRingHit ?? (() => {}),
       onAltitudeDanger: config.onAltitudeDanger ?? (() => {}),
+      onImpact: config.onImpact ?? (() => {}),
     };
     this._prevDanger = 0;
     this._projectedVec = new THREE.Vector3();
@@ -48,7 +49,7 @@ export class FlightScene {
     this._buildRenderer();
     this._buildScene();
 
-    this.state = 'intro'; // 'intro' | 'playing' | 'crashed'
+    this.state = 'intro'; // 'intro' | 'playing' | 'crashBeat' | 'crashed'
     this._running = false;
     this._rafId = null;
     this._lastTime = 0;
@@ -56,10 +57,19 @@ export class FlightScene {
     this.distance = 0;
     this._prevDistancePos = new THREE.Vector2();
 
+    // 'crashBeat' bookkeeping: the aircraft is already frozen by the collision test, but
+    // camera/terrain/water keep animating at a slowed timescale for a short, skippable
+    // beat before onCrash fires and the game-over card appears. See _update()'s
+    // 'crashBeat' branch and _endCrashBeat().
+    this._crashBeatElapsed = 0;
+    this._pendingCrashResult = null;
+    this._skipCrashBeat = false;
+
     this._onResize = this._onResize.bind(this);
     this._onVisibility = this._onVisibility.bind(this);
     this._onBlur = this._onBlur.bind(this);
     this._onFocus = this._onFocus.bind(this);
+    this._onCrashBeatSkip = this._onCrashBeatSkip.bind(this);
     this._tick = this._tick.bind(this);
   }
 
@@ -138,7 +148,7 @@ export class FlightScene {
     // Async, non-blocking: terrain keeps its current vertex-color shading until (and
     // unless) the PBR maps resolve, so a slow or failed load never hides the land.
     this.terrainTextures = null;
-    loadTerrainTextures()
+    loadTerrainTextures(this.renderer)
       .then((textures) => {
         this.terrainTextures = textures;
         this.terrain.applyTextures(textures);
@@ -160,8 +170,17 @@ export class FlightScene {
     document.addEventListener('visibilitychange', this._onVisibility);
     window.addEventListener('blur', this._onBlur);
     window.addEventListener('focus', this._onFocus);
+    window.addEventListener('pointerdown', this._onCrashBeatSkip);
+    window.addEventListener('keydown', this._onCrashBeatSkip);
 
     this._rafId = requestAnimationFrame(this._tick);
+  }
+
+  /** Lets a click/key cut the crash beat short and jump straight to the game-over card —
+   *  players see this beat constantly, so it must never feel like it's holding them back.
+   *  No-ops outside 'crashBeat' so it's safe to leave attached for the scene's lifetime. */
+  _onCrashBeatSkip() {
+    if (this.state === 'crashBeat') this._skipCrashBeat = true;
   }
 
   pause() {
@@ -217,6 +236,7 @@ export class FlightScene {
     this.input.reset();
     this.flightTime = 0;
     this._resetDistance();
+    this._pendingCrashResult = null;
     this.state = 'playing';
   }
 
@@ -227,6 +247,7 @@ export class FlightScene {
     this.input.reset();
     this.flightTime = 0;
     this._resetDistance();
+    this._pendingCrashResult = null;
     this.state = 'intro';
   }
 
@@ -299,15 +320,41 @@ export class FlightScene {
       this.distance += Math.hypot(dx, dz);
       this._prevDistancePos.set(this.aircraft.position.x, this.aircraft.position.z);
       if (crashed) {
-        this.state = 'crashed';
-        this.callbacks.onCrash({
+        this.state = 'crashBeat';
+        this._crashBeatElapsed = 0;
+        this._skipCrashBeat = false;
+        this._pendingCrashResult = {
           score: this.ringCourse.score,
           rings: this.ringCourse.passed,
           time: this.flightTime,
           bestCombo: this.ringCourse.bestComboRun,
           distance: this.distance,
-        });
+        };
+        this.callbacks.onImpact(); // immediate feedback: crash sound + shake + flash
       }
+    } else if (this.state === 'crashBeat') {
+      // Aircraft stays frozen (no update() call, same as 'crashed' below) while
+      // camera/terrain/water keep animating at a slowed timescale for a short beat, so
+      // the hit has a moment to register before the game-over card cuts in. Reduced
+      // motion skips the slow-mo (and the CSS shake, handled in gameover.js) entirely by
+      // running this beat at full speed and zero duration.
+      const slowMo = this.reducedMotion ? 1 : this.config.crash.slowMoTimescale;
+      const beatDt = dt * slowMo;
+      this.terrain.update(this.aircraft.position.x, this.aircraft.position.z);
+      this.water.update(this.aircraft.position.x, this.aircraft.position.z, beatDt);
+      this.chaseCamera.update(beatDt, this.aircraft, bankInfluence);
+      this.sky.update(this.camera.position);
+
+      // Elapsed in real (unscaled) time, so the beat's on-screen duration always matches
+      // config regardless of how slow the slow-mo timescale is.
+      this._crashBeatElapsed += dt;
+      const duration = this.reducedMotion ? 0 : this.config.crash.slowMoDuration;
+      if (this._skipCrashBeat || this._crashBeatElapsed >= duration) {
+        this.state = 'crashed';
+        this.callbacks.onCrash(this._pendingCrashResult);
+        this._pendingCrashResult = null;
+      }
+      return; // already updated terrain/water/camera/sky above for this frame
     } else {
       // crashed: freeze aircraft, keep camera settled.
     }
@@ -421,6 +468,8 @@ export class FlightScene {
     document.removeEventListener('visibilitychange', this._onVisibility);
     window.removeEventListener('blur', this._onBlur);
     window.removeEventListener('focus', this._onFocus);
+    window.removeEventListener('pointerdown', this._onCrashBeatSkip);
+    window.removeEventListener('keydown', this._onCrashBeatSkip);
 
     this.input.dispose();
     this.envLighting.dispose();

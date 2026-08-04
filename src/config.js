@@ -71,7 +71,7 @@ export const CONFIG = {
     // mesh's far edge is always deep inside fully-opaque fog, never visible on its own.
     // Segments is unchanged from a smaller size, so this doesn't add vertices/rebuild cost.
     size: 4400,
-    segments: 160, // grid resolution of the patch — raised so ridged detail actually renders
+    segments: 192, // grid resolution of the patch — raised so ridged detail actually renders; further raised for smoother distant silhouettes (STEP below re-snaps to the new vertex spacing automatically, so this can't reintroduce seam popping)
     // Desired recenter distance; terrain.js snaps this to the nearest whole multiple of
     // the vertex spacing (size / segments) so rebuilds always sample the same world
     // lattice and distant terrain never visibly shifts. See terrain.js's STEP constant.
@@ -116,8 +116,14 @@ export const CONFIG = {
     elevationShoreHigh: 4,
     elevationRockHigh: 90,
     elevationSnowHigh: 170,
-    textureScale: 0.04, // world-space planar UV tiling; 1 tile ≈ 1/textureScale world units (~25)
+    textureScale: 0.05, // world-space planar UV tiling; 1 tile ≈ 1/textureScale world units (~20) — tightened from ~25 for crisper ground detail at low altitude without visible tiling
     normalScale: 1.0, // strength of the PBR normal map
+    // Detail normal map: the same normal texture resampled at a much finer tile and
+    // blended (additively, in tangent space) on top of the base normal, so close-up ground
+    // gets crisp fine bumpiness that the coarse base tiling alone can't provide — cheap
+    // "HD" surface detail with no extra geometry or texture assets.
+    detailNormalScale: 0.6, // world-space UV tiling for the detail normal layer; ratio to textureScale sets the fine-detail repeat count
+    detailNormalStrength: 0.5, // blend strength of the detail normal layer (0 = off, higher = more pronounced fine bumpiness)
     tintStrength: 0.4, // 0 = pure white (texture only), 1 = full elevation-band color
     // Rock/grass texture blend (cliff faces + high peaks vs. lower gentle ground).
     rockSlopeThreshold: 0.85, // gradient magnitude above which a vertex counts as "steep" (~0.23 median, ~0.8 at p90)
@@ -169,6 +175,15 @@ export const CONFIG = {
     // extremity has to penetrate noticeably deeper than the core would before it counts,
     // so brushing near a slope with a wingtip doesn't crash on a shallow near-miss.
     wingtipForgiveness: 0.5,
+  },
+
+  // The post-impact "beat" before the game-over card appears (see FlightScene's
+  // 'crashBeat' state): the aircraft is already frozen by the collision test above, but
+  // camera/terrain/water keep animating at a slowed timescale for a short, skippable
+  // moment so the hit has a beat to register instead of the UI snapping in the same frame.
+  crash: {
+    slowMoDuration: 0.25, // real-world seconds the beat lasts before the card fades in (or a click/key skips it)
+    slowMoTimescale: 0.3, // dt multiplier applied to camera/terrain/water during the beat; lower = more pronounced slow-mo
   },
 
   rings: {

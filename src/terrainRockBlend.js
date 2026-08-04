@@ -9,6 +9,21 @@ import * as THREE from 'three';
 // reimplementation mirrors MeshStandardMaterial's built-in map/normal/roughness/metalness
 // chunks (three 0.185, ShaderChunk/*.glsl.js) so behavior for the grass-only path is
 // unchanged; only the rock mix is new.
+// Reused by both the rock-blend path below and the grass-only path further down: samples
+// the same normal texture again at a much finer tile and adds it (UDN-style, cheap and
+// stable under renormalization) on top of whatever base/rock-blended normal was already
+// computed, so close-up ground gets crisp fine bumpiness the coarse base tiling can't provide.
+const DETAIL_NORMAL_GLSL = `
+	vec3 detailMapN = texture2D( detailNormalMap, vNormalMapUv * detailUvRatio ).xyz * 2.0 - 1.0;
+	mapN.xy += detailMapN.xy * detailStrength;
+	mapN = normalize( mapN );
+`;
+
+const DETAIL_NORMAL_UNIFORM_DECLS =
+  'uniform sampler2D detailNormalMap;\n' +
+  'uniform float detailUvRatio;\n' +
+  'uniform float detailStrength;\n';
+
 const CHUNK_REPLACEMENTS = {
   '#include <map_fragment>': `
 #ifdef USE_MAP
@@ -58,12 +73,57 @@ float metalnessFactor = metalness;
 	mapN.xy *= normalScale;
 	rockMapN.xy *= rockNormalScale;
 	mapN = normalize( mix( mapN, rockMapN, vColor.a ) );
+	${DETAIL_NORMAL_GLSL}
 	normal = normalize( tbn * mapN );
 #elif defined( USE_BUMPMAP )
 	normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
 #endif
 `,
 };
+
+const GRASS_ONLY_NORMAL_CHUNK = `
+#ifdef USE_NORMALMAP_OBJECTSPACE
+	normal = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+	#ifdef FLIP_SIDED
+		normal = - normal;
+	#endif
+	#ifdef DOUBLE_SIDED
+		normal = normal * faceDirection;
+	#endif
+	normal = normalize( normalMatrix * normal );
+#elif defined( USE_NORMALMAP_TANGENTSPACE )
+	vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+	#if defined( USE_PACKED_NORMALMAP )
+		mapN = vec3( mapN.xy, sqrt( saturate( 1.0 - dot( mapN.xy, mapN.xy ) ) ) );
+	#endif
+	mapN.xy *= normalScale;
+	${DETAIL_NORMAL_GLSL}
+	normal = normalize( tbn * mapN );
+#elif defined( USE_BUMPMAP )
+	normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
+#endif
+`;
+
+/**
+ * Adds the fine-tiled detail-normal layer to a plain (non rock-blended) MeshStandardMaterial
+ * by patching its normal_fragment_maps chunk in isolation. Used for the grass-only baseline
+ * material, which never goes through installRockBlend().
+ */
+export function installDetailNormal(material, detailNormalMap, uvRatio, strength) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      detailNormalMap: { value: detailNormalMap },
+      detailUvRatio: { value: uvRatio },
+      detailStrength: { value: strength },
+    });
+    shader.fragmentShader = DETAIL_NORMAL_UNIFORM_DECLS + shader.fragmentShader;
+    if (!shader.fragmentShader.includes('#include <normal_fragment_maps>')) {
+      throw new Error('terrainDetailNormal: could not locate "#include <normal_fragment_maps>" to patch');
+    }
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', GRASS_ONLY_NORMAL_CHUNK);
+  };
+  material.needsUpdate = true;
+}
 
 /**
  * Rewrites the four texture-sampling include points of a MeshStandardMaterial's fragment
@@ -85,6 +145,7 @@ export function installRockBlend(shader, rockUniforms) {
     'uniform sampler2D rockArmMap;\n' +
     'uniform float rockUvScale;\n' +
     'uniform float rockNormalScale;\n' +
+    DETAIL_NORMAL_UNIFORM_DECLS +
     shader.fragmentShader;
 
   for (const [marker, replacement] of Object.entries(CHUNK_REPLACEMENTS)) {
@@ -120,6 +181,9 @@ export function buildVerifiedRockBlendMaterial({ renderer, baseMaterial, grass, 
         rockArmMap: { value: rock.armMap },
         rockUvScale: { value: rockUvScale },
         rockNormalScale: { value: uniforms.rockNormalScale },
+        detailNormalMap: { value: grass.normalMap },
+        detailUvRatio: { value: uniforms.detailUvRatio },
+        detailStrength: { value: uniforms.detailStrength },
       });
     } catch (err) {
       injectionError = err;

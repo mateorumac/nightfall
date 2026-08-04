@@ -782,6 +782,13 @@ body {
   opacity: 0;
 }
 
+/* Game-over card's entrance: starts transparent so removing this class (after the
+   post-impact beat, see gameover.js's show()) fades it in via the opacity transition
+   already declared on .screen, instead of cutting in instantly. */
+.screen.crash-entering {
+  opacity: 0;
+}
+
 /* Intro -- content lives in a left column so the center stays clear for the
    autopilot flight happening live in the 3D scene behind this overlay. */
 

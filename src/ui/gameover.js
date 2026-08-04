@@ -42,6 +42,30 @@ export class GameOver {
     this.menuBtn.addEventListener('click', this._menuHandler);
   }
 
+  /** Fires the instant impact feedback (sound + screen-shake + flash) the moment a crash
+   *  is detected -- before the game-over card itself appears. Split from show() so
+   *  FlightScene can play this immediately and only reveal the card once its post-impact
+   *  slow-mo beat has finished (or been skipped), instead of everything snapping in on
+   *  the same frame as the hit. */
+  impact() {
+    this.sound?.playCrash();
+    this.sound?.stopAmbient();
+
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      this.shakeRig.classList.remove('shaking');
+      void this.shakeRig.offsetWidth;
+      this.shakeRig.classList.add('shaking');
+
+      this.flashEl.hidden = false;
+      this.flashEl.classList.remove('flashing');
+      void this.flashEl.offsetWidth;
+      this.flashEl.classList.add('flashing');
+    }
+  }
+
+  /** Reveals the populated game-over card, fading in over the now-settled scene rather
+   *  than cutting in instantly -- called once FlightScene's post-impact beat (see
+   *  impact() above) has finished. */
   show({ score, time, bestCombo = 0, distance = 0 }) {
     this.scoreEl.textContent = String(score);
     this.timeEl.textContent = formatTime(time);
@@ -71,19 +95,13 @@ export class GameOver {
     this.crash.hidden = false;
     this.crash.classList.remove('leaving');
 
-    this.sound?.playCrash();
-    this.sound?.stopAmbient();
-
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      this.shakeRig.classList.remove('shaking');
-      void this.shakeRig.offsetWidth;
-      this.shakeRig.classList.add('shaking');
-
-      this.flashEl.hidden = false;
-      this.flashEl.classList.remove('flashing');
-      void this.flashEl.offsetWidth;
-      this.flashEl.classList.add('flashing');
-    }
+    // Fade in from transparent instead of snapping straight to opaque: start at opacity 0
+    // (crash-entering), force a reflow, then remove it so .screen's existing opacity
+    // transition animates it up to 1 -- the same before/reflow/after trick already used
+    // for the shake/flash classes above.
+    this.crash.classList.add('crash-entering');
+    void this.crash.offsetWidth;
+    this.crash.classList.remove('crash-entering');
   }
 
   hide() {

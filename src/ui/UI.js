@@ -64,8 +64,14 @@ export class UI {
     };
   }
 
-  showCrash(result) {
+  /** Fires the instant crash feedback (sound/shake/flash) -- called the moment impact is
+   *  detected, before the game-over card itself (see showCrash()) appears. */
+  impactCrash() {
     this.hud.hide();
+    this.gameOver.impact();
+  }
+
+  showCrash(result) {
     this.gameOver.show(result);
   }
 

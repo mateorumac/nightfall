@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createNoise2D } from './noise.js';
 import { CONFIG } from './config.js';
-import { buildVerifiedRockBlendMaterial } from './terrainRockBlend.js';
+import { buildVerifiedRockBlendMaterial, installDetailNormal } from './terrainRockBlend.js';
 
 const noise2D = createNoise2D(20260801);
 const { terrain: T, colors: C } = CONFIG;
@@ -373,6 +373,8 @@ export class TerrainPatch {
     this.material.needsUpdate = true;
     this.textures = { grass, rock };
 
+    installDetailNormal(this.material, grass.normalMap, T.detailNormalScale / T.textureScale, T.detailNormalStrength);
+
     if (!rock || !this.renderer) return;
 
     const blended = buildVerifiedRockBlendMaterial({
@@ -381,7 +383,11 @@ export class TerrainPatch {
       grass,
       rock,
       rockUvScale: T.cliffTextureScale / T.textureScale,
-      uniforms: { rockNormalScale: T.cliffNormalScale },
+      uniforms: {
+        rockNormalScale: T.cliffNormalScale,
+        detailUvRatio: T.detailNormalScale / T.textureScale,
+        detailStrength: T.detailNormalStrength,
+      },
     });
     if (!blended) return; // buildVerifiedRockBlendMaterial already logged why; grass-only stays live.
 
