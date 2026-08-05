@@ -7,12 +7,20 @@ const PREVENT_DEFAULT_CODES = new Set([
 ]);
 
 export class InputController {
-  constructor(element) {
+  // `boostElement` is an optional on-screen button (shown on touch devices)
+  // that boosts while held, mirroring the ShiftLeft key.
+  constructor(element, boostElement = null) {
     this.element = element;
+    this.boostElement = boostElement;
     this._keys = new Set();
-    this._boost = false;
+    this._keyBoost = false;
+    this._buttonBoost = false;
+    this._touchBoost = false;
 
-    this._touchActive = false;
+    // Only the first finger to touch the canvas drives steering. Any
+    // additional finger on the canvas is treated as a boost gesture, so
+    // steering and boosting can happen with two fingers at once.
+    this._steerPointerId = null;
     this._touchTurn = 0;
     this._touchPitch = 0;
     this._touchStart = { x: 0, y: 0 };
@@ -20,24 +28,28 @@ export class InputController {
     this._onKeyDown = (e) => {
       if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
       this._keys.add(e.code);
-      if (e.code === 'ShiftLeft') this._boost = true;
+      if (e.code === 'ShiftLeft') this._keyBoost = true;
     };
     this._onKeyUp = (e) => {
       if (PREVENT_DEFAULT_CODES.has(e.code)) e.preventDefault();
       this._keys.delete(e.code);
-      if (e.code === 'ShiftLeft') this._boost = false;
+      if (e.code === 'ShiftLeft') this._keyBoost = false;
     };
 
     this._onPointerDown = (e) => {
-      this._touchActive = true;
-      this._touchStart.x = e.clientX;
-      this._touchStart.y = e.clientY;
-      this._touchTurn = 0;
-      this._touchPitch = 0;
+      if (this._steerPointerId === null) {
+        this._steerPointerId = e.pointerId;
+        this._touchStart.x = e.clientX;
+        this._touchStart.y = e.clientY;
+        this._touchTurn = 0;
+        this._touchPitch = 0;
+      } else if (e.pointerId !== this._steerPointerId) {
+        this._touchBoost = true;
+      }
       this.element.setPointerCapture?.(e.pointerId);
     };
     this._onPointerMove = (e) => {
-      if (!this._touchActive) return;
+      if (e.pointerId !== this._steerPointerId) return;
       const rect = this.element.getBoundingClientRect();
       const dx = (e.clientX - this._touchStart.x) / (rect.width * 0.5);
       const dy = (e.clientY - this._touchStart.y) / (rect.height * 0.5);
@@ -45,10 +57,25 @@ export class InputController {
       this._touchTurn = clamp(dx * s, -1, 1);
       this._touchPitch = clamp(-dy * s, -1, 1);
     };
-    this._endTouch = () => {
-      this._touchActive = false;
-      this._touchTurn = 0;
-      this._touchPitch = 0;
+    this._endTouch = (e) => {
+      if (e.pointerId === this._steerPointerId) {
+        this._steerPointerId = null;
+        this._touchTurn = 0;
+        this._touchPitch = 0;
+      } else {
+        this._touchBoost = false;
+      }
+    };
+
+    this._onBoostBtnDown = (e) => {
+      e.preventDefault();
+      this._buttonBoost = true;
+      this.boostElement.classList.add('active');
+      this.boostElement.setPointerCapture?.(e.pointerId);
+    };
+    this._endBoostBtn = () => {
+      this._buttonBoost = false;
+      this.boostElement.classList.remove('active');
     };
 
     window.addEventListener('keydown', this._onKeyDown);
@@ -58,6 +85,13 @@ export class InputController {
     this.element.addEventListener('pointerup', this._endTouch);
     this.element.addEventListener('pointercancel', this._endTouch);
     this.element.addEventListener('pointerleave', this._endTouch);
+
+    if (this.boostElement) {
+      this.boostElement.addEventListener('pointerdown', this._onBoostBtnDown);
+      this.boostElement.addEventListener('pointerup', this._endBoostBtn);
+      this.boostElement.addEventListener('pointercancel', this._endBoostBtn);
+      this.boostElement.addEventListener('pointerleave', this._endBoostBtn);
+    }
   }
 
   get() {
@@ -69,13 +103,19 @@ export class InputController {
     }
     turn = clamp(turn * CONFIG.input.keyboardTurnRate + this._touchTurn, -1, 1);
     pitch = clamp(pitch * CONFIG.input.keyboardPitchRate + this._touchPitch, -1, 1);
-    return { turn, pitch, boost: this._boost };
+    const boost = this._keyBoost || this._buttonBoost || this._touchBoost;
+    return { turn, pitch, boost };
   }
 
   reset() {
     this._keys.clear();
-    this._boost = false;
-    this._endTouch();
+    this._keyBoost = false;
+    this._buttonBoost = false;
+    this._touchBoost = false;
+    this._steerPointerId = null;
+    this._touchTurn = 0;
+    this._touchPitch = 0;
+    this.boostElement?.classList.remove('active');
   }
 
   dispose() {
@@ -86,6 +126,13 @@ export class InputController {
     this.element.removeEventListener('pointerup', this._endTouch);
     this.element.removeEventListener('pointercancel', this._endTouch);
     this.element.removeEventListener('pointerleave', this._endTouch);
+
+    if (this.boostElement) {
+      this.boostElement.removeEventListener('pointerdown', this._onBoostBtnDown);
+      this.boostElement.removeEventListener('pointerup', this._endBoostBtn);
+      this.boostElement.removeEventListener('pointercancel', this._endBoostBtn);
+      this.boostElement.removeEventListener('pointerleave', this._endBoostBtn);
+    }
   }
 }
 

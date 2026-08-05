@@ -153,6 +153,12 @@
         </div>
 
         <div id="danger-warning" class="danger-warning" hidden>Pull Up</div>
+
+        <button id="boost-btn" class="boost-btn" type="button" aria-label="Boost">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" fill="currentColor" />
+          </svg>
+        </button>
       </div>
 
       <div id="reticle" class="reticle" aria-hidden="true" hidden>
@@ -244,13 +250,17 @@
           </div>
         </div>
 
-        <div class="controls-footer">
+        <div class="controls-footer controls-footer-keyboard">
           <div class="keycaps" aria-hidden="true">
             <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
             <span class="keycaps-sep">/</span>
             <kbd class="key-wide">⇧ Shift</kbd>
           </div>
-          <p class="hint">Keyboard: WASD to steer, Shift to boost &nbsp;·&nbsp; Touch: drag to steer</p>
+          <p class="hint">Keyboard: WASD to steer, Shift to boost</p>
+        </div>
+
+        <div class="controls-footer controls-footer-touch">
+          <p class="hint">Touch: drag to steer, hold the flame to boost</p>
         </div>
       </main>
 

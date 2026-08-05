@@ -152,7 +152,7 @@ export class FlightScene {
     };
 
     this.chaseCamera = new ChaseCamera(this.camera);
-    this.input = new InputController(this.renderer.domElement);
+    this.input = new InputController(this.renderer.domElement, document.getElementById('boost-btn'));
 
     this.terrain.update(0, 0);
     this.water.update(0, 0, 0);

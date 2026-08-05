@@ -890,6 +890,52 @@ body {
   display: none;
 }
 
+/* ---------- Touch boost button ---------- */
+/* Hidden by default; only shown on coarse-pointer (touch) devices, since
+   keyboard players already have Shift. Bottom-left, lifted off the very
+   corner so it sits where a left thumb naturally curls when gripping the
+   phone -- clear of the horizon and of #hud-objectives (which moves to
+   bottom-right on narrow screens; see the max-width: 640px query). */
+.boost-btn {
+  display: none;
+  position: absolute;
+  left: max(24px, calc(env(safe-area-inset-left) + 12px));
+  bottom: max(96px, calc(env(safe-area-inset-bottom) + 88px));
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  appearance: none;
+  border: 1px solid rgba(255, 178, 87, 0.3);
+  background: var(--panel-bg);
+  color: var(--accent);
+  align-items: center;
+  justify-content: center;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: box-shadow var(--t-fast) ease, border-color var(--t-fast) ease, transform var(--t-fast) ease,
+    background var(--t-fast) ease;
+}
+
+.boost-btn .icon {
+  width: 32px;
+  height: 32px;
+}
+
+.boost-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  box-shadow: 0 0 0 1px var(--accent-dim), 0 0 28px var(--accent-glow);
+  transform: scale(0.92);
+}
+
+@media (pointer: coarse) {
+  .boost-btn {
+    display: flex;
+  }
+}
+
 @keyframes danger-text-pulse {
   0%, 100% { opacity: calc(var(--danger-opacity, 0) * 0.7); }
   50% { opacity: var(--danger-opacity, 0); }
@@ -1258,11 +1304,27 @@ body {
   position: absolute;
   left: max(56px, calc(env(safe-area-inset-left) + 40px));
   bottom: max(48px, calc(env(safe-area-inset-bottom) + 32px));
-  display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 12px;
   text-align: left;
+}
+
+/* Keyboard and touch legends are mutually exclusive: show only the one that
+   matches the device's primary pointer, same signal the boost button uses. */
+.controls-footer-keyboard {
+  display: flex;
+}
+.controls-footer-touch {
+  display: none;
+}
+@media (pointer: coarse) {
+  .controls-footer-keyboard {
+    display: none;
+  }
+  .controls-footer-touch {
+    display: flex;
+  }
 }
 
 .keycaps {
