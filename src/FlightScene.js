@@ -81,7 +81,13 @@ export class FlightScene {
   }
 
   _buildRenderer() {
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    // antialias intentionally omitted: it requests a multisampled default framebuffer,
+    // but with PostFX's EffectComposer in the loop, every frame renders to the
+    // composer's own (non-multisampled) render target instead — the canvas's MSAA buffer
+    // is allocated and never used. SMAAPass (see postfx.js) is what actually
+    // antialiases the final image. Dropping this is a pure VRAM/setup-cost saving with
+    // zero effect on the rendered frame.
+    const renderer = new THREE.WebGLRenderer({ powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.config.render.dprCap));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
