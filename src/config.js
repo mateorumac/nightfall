@@ -126,7 +126,14 @@ export const CONFIG = {
     detailNormalStrength: 0.5, // blend strength of the detail normal layer (0 = off, higher = more pronounced fine bumpiness)
     tintStrength: 0.4, // 0 = pure white (texture only), 1 = full elevation-band color
     // Rock/grass texture blend (cliff faces + high peaks vs. lower gentle ground).
-    rockSlopeThreshold: 0.85, // gradient magnitude above which a vertex counts as "steep" (~0.23 median, ~0.8 at p90)
+    // Gradient magnitude above which a vertex counts as "steep" (~0.23 median, ~0.8 at p90).
+    // Slope is measured from grid-neighbour heights (~SPACING units apart, ~23 at the
+    // current size/segments) rather than a small fixed offset — cheaper (no extra
+    // terrainHeight() probes; see terrain.js _computeVertexColor) but coarser, which
+    // softens the extreme (p99) end of the slope distribution. This threshold is
+    // retuned from 0.85 (the small-offset value) to hold the same overall rock-vs-grass
+    // coverage under the coarser measure.
+    rockSlopeThreshold: 0.79,
     rockHeightThreshold: 90, // world Y above which a vertex counts as "high", independent of slope
     blendSoftness: 0.25, // width of the soft transition band around each threshold above (fraction)
     cliffTextureScale: 0.05, // world-space planar UV tiling for the cliff rock texture

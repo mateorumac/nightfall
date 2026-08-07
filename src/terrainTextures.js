@@ -49,9 +49,17 @@ async function loadSet(loader, files, anisotropy) {
  * if every texture in both sets succeeds — a partial set would leave a material in an
  * undefined state, so callers should keep the terrain's current shading on rejection.
  */
+// Capped rather than using the driver's max (often 16 on desktop GPUs): each terrain
+// pixel already does 9 texture fetches (see terrainRockBlend.js), and anisotropic
+// filtering multiplies the cost of every one of them at the oblique viewing angles low
+// flight produces — worst exactly when looking down at nearby ground, which is also when
+// the most terrain is on screen at once. 4 is a standard "good enough" filtering level;
+// visually very close to 16 at this texture scale, but a fraction of the bandwidth.
+const MAX_ANISOTROPY = 4;
+
 export async function loadTerrainTextures(renderer) {
   const loader = new THREE.TextureLoader();
-  const anisotropy = renderer.capabilities.getMaxAnisotropy();
+  const anisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), MAX_ANISOTROPY);
   const [grass, rock] = await Promise.all([
     loadSet(loader, FILE_SETS.grass, anisotropy),
     loadSet(loader, FILE_SETS.rock, anisotropy),

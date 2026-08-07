@@ -23,33 +23,40 @@ function fbm(x, z) {
 // Ridged multifractal (Musgrave-style): folds each octave into a ridge (1 - |noise|),
 // squares it to sharpen the crest, then weights it by the previous octave's ridge value
 // so detail concentrates into already-ridged areas instead of spreading evenly. This is
-// what turns rounded fbm hills into ridgelines and carved valleys. `octaves` is a param
-// (rather than always T.ridgeOctaves) so ridgeShape() below can also sample a
-// lower-detail version of the same field for summit rounding.
-function ridgedFbm(x, z, octaves) {
+// what turns rounded fbm hills into ridgelines and carved valleys.
+//
+// Blends the full-detail ridge field toward a version built from fewer octaves (a
+// broader, lower-frequency shape) so summits round off instead of staying knife-edged.
+// The broader shape used to come from a second, independent ridgedFbm(x, z, ridgeOctaves
+// - 2) call — but that just redoes the first (ridgeOctaves - 2) iterations of the loop
+// below from scratch. Capturing the running sum/norm partway through the same loop gives
+// the identical broad value (verified bit-for-bit against the old two-call version) for
+// the cost of one extra branch instead of a whole second pass.
+const RIDGE_BROAD_OCTAVES = Math.max(1, T.ridgeOctaves - 2);
+function ridgeShape(x, z) {
   let amp = 0.5;
   let freq = 1;
   let sum = 0;
   let norm = 0;
   let weight = 1;
-  for (let o = 0; o < octaves; o++) {
+  let broadSum = 0;
+  let broadNorm = 0;
+  for (let o = 0; o < T.ridgeOctaves; o++) {
     let n = 1 - Math.abs(noise2D(x * freq, z * freq));
     n *= n;
     n *= weight;
     weight = THREE.MathUtils.clamp(n * T.ridgeSharpness, 0, 1);
     sum += n * amp;
     norm += amp;
+    if (o === RIDGE_BROAD_OCTAVES - 1) {
+      broadSum = sum;
+      broadNorm = norm;
+    }
     freq *= T.lacunarity;
     amp *= T.ridgeGain;
   }
-  return sum / norm; // 0..1
-}
-
-// Blends the full-detail ridge field toward a version built from fewer octaves (a
-// broader, lower-frequency shape) so summits round off instead of staying knife-edged.
-function ridgeShape(x, z) {
-  const detail = ridgedFbm(x, z, T.ridgeOctaves);
-  const broad = ridgedFbm(x, z, Math.max(1, T.ridgeOctaves - 2));
+  const detail = sum / norm; // 0..1
+  const broad = broadSum / broadNorm; // 0..1
   return THREE.MathUtils.lerp(detail, broad, T.heightSmoothing);
 }
 
@@ -102,7 +109,7 @@ function rawHeight(x, z) {
 
 // World-unit sampling offset for the needle-slope check below — coarse enough to sense a
 // spike's own footprint (not single-vertex noise jitter), independent of the mesh's own
-// normal-calculation epsilon (SLOPE_EPS, further down).
+// normal-calculation epsilon used by the mesh's own rock/grass slope estimate.
 const NEEDLE_SLOPE_EPS = 3;
 
 // Single source of truth for elevation, used by both the mesh and gameplay collision/placement.
@@ -189,7 +196,6 @@ function rockAmount(height, slope) {
   return Math.max(slopeMask, heightMask);
 }
 
-const SLOPE_EPS = 2.2;
 const HALF_SIZE = T.size / 2;
 
 // Vertex spacing of the patch's grid. The recenter step below is snapped to a whole
@@ -234,9 +240,19 @@ export class TerrainPatch {
     // the live geometry attributes atomically, once a rebuild has fully finished — so the
     // displayed terrain is always either the old anchor or the new one, never a mix of
     // both (which would show as a seam/pop). this._job is null when idle.
+    //
+    // Split into two phases per rebuild: 'heights' (one terrainHeight() call per vertex —
+    // the expensive noise-field work, amortized across frames like before) then 'colors'
+    // (elevation tint + rock/grass blend, derived from the height buffer's own grid
+    // neighbours instead of extra terrainHeight() probes — pure arithmetic, no noise calls,
+    // so it's cheap enough to run for the whole grid in a single frame; see
+    // _computeVertexColor). _stageHeight is a persistent scratch buffer, not part of the
+    // geometry itself — heights never get uploaded to the GPU, only the colors/positions
+    // derived from them.
     this._stagePos = new Float32Array(count * 3);
     this._stageCol = new Float32Array(count * 4);
     this._stageUV = new Float32Array(count * 2);
+    this._stageHeight = new Float32Array(count);
     this._job = null;
   }
 
@@ -259,28 +275,23 @@ export class TerrainPatch {
     const targetX = this._job ? this._job.anchorX : this.anchorX;
     const targetZ = this._job ? this._job.anchorZ : this.anchorZ;
     if (anchorX !== targetX || anchorZ !== targetZ) {
-      this._job = { anchorX, anchorZ, row: 0 };
+      this._job = { anchorX, anchorZ, row: 0, phase: 'heights' };
     }
     if (this._job) this._processJob();
   }
 
-  // Fills the given (already correctly-sized) plain arrays for vertex i, whose fixed
-  // local-space coordinates are (lx, lz). Shared by the sync initial build and the
-  // amortized per-frame chunks below so both paths compute pixels identically.
-  _computeVertex(anchorX, anchorZ, i, outPos, outCol, outUV) {
+  // Fills outPos/outUV and outHeightBuf[i] for vertex i, whose fixed local-space
+  // coordinates are (lx, lz). This is the only step that calls terrainHeight() — the
+  // noise-field evaluation — so it's the part that's amortized across frames. Doesn't
+  // depend on slope, so it can run fully independently of _computeVertexColor below.
+  _computeVertexHeight(anchorX, anchorZ, i, outPos, outUV, outHeightBuf) {
     const pos = this.geometry.attributes.position;
     const lx = pos.getX(i);
     const lz = pos.getZ(i);
     const wx = anchorX + lx;
     const wz = anchorZ + lz;
     const h = terrainHeight(wx, wz);
-
-    const hx = terrainHeight(wx + SLOPE_EPS, wz);
-    const hz = terrainHeight(wx, wz + SLOPE_EPS);
-    const slope = (Math.abs(h - hx) + Math.abs(h - hz)) / (SLOPE_EPS * 2);
-
-    elevationColor(h, slope, this.color);
-    const rock = rockAmount(h, slope);
+    outHeightBuf[i] = h;
 
     // Rim skirt: MESH-render only (terrainHeight()/collision above is untouched — aircraft
     // and rings still test the real heightfield). Eases the rendered vertex toward sea
@@ -292,15 +303,42 @@ export class TerrainPatch {
     outPos[i * 3] = lx;
     outPos[i * 3 + 1] = renderH;
     outPos[i * 3 + 2] = lz;
-    outCol[i * 4] = this.color.r;
-    outCol[i * 4 + 1] = this.color.g;
-    outCol[i * 4 + 2] = this.color.b;
-    outCol[i * 4 + 3] = rock;
     // World-locked planar UVs: derived from world position (not local mesh coords) so
     // the texture stays fixed in world space and doesn't pop/slide when the patch
     // recenters and rebuilds under the player.
     outUV[i * 2] = wx * T.textureScale;
     outUV[i * 2 + 1] = wz * T.textureScale;
+  }
+
+  // Fills outCol for vertex i from the already-computed height buffer. Slope is measured
+  // against the grid's own neighbouring vertices (one cell away, ~SPACING units) instead
+  // of extra terrainHeight() probes at a small fixed offset — free, since those heights
+  // are already sitting in the buffer, at the cost of a coarser (and very slightly
+  // softer-edged) slope estimate. rockSlopeThreshold in config.js is tuned for this
+  // coarser measure. Requires the full height buffer for this rebuild's grid to already
+  // be populated (both phase's row loops share the same row-major layout as the geometry,
+  // so index math lines up), which is why this only runs once the 'heights' phase is done.
+  _computeVertexColor(i, heights, outCol) {
+    const rowLength = T.segments + 1;
+    const r = (i / rowLength) | 0;
+    const c = i - r * rowLength;
+    // Clamp to self at the far edge (zero slope there) rather than stepping backward —
+    // simpler, and that edge is already deep in fog/skirted toward sea level so the
+    // difference is invisible.
+    const nx = Math.min(c + 1, T.segments);
+    const nz = Math.min(r + 1, T.segments);
+    const h = heights[i];
+    const hx = heights[r * rowLength + nx];
+    const hz = heights[nz * rowLength + c];
+    const slope = (Math.abs(h - hx) + Math.abs(h - hz)) / (2 * SPACING);
+
+    elevationColor(h, slope, this.color);
+    const rock = rockAmount(h, slope);
+
+    outCol[i * 4] = this.color.r;
+    outCol[i * 4 + 1] = this.color.g;
+    outCol[i * 4 + 2] = this.color.b;
+    outCol[i * 4 + 3] = rock;
   }
 
   _rebuildSync(anchorX, anchorZ) {
@@ -309,7 +347,10 @@ export class TerrainPatch {
     const uv = this.geometry.attributes.uv;
 
     for (let i = 0; i < pos.count; i++) {
-      this._computeVertex(anchorX, anchorZ, i, pos.array, col.array, uv.array);
+      this._computeVertexHeight(anchorX, anchorZ, i, pos.array, uv.array, this._stageHeight);
+    }
+    for (let i = 0; i < pos.count; i++) {
+      this._computeVertexColor(i, this._stageHeight, col.array);
     }
 
     pos.needsUpdate = true;
@@ -320,24 +361,37 @@ export class TerrainPatch {
   }
 
   // Computes CONFIG.terrain.rebuildRowsPerFrame rows of the pending job's target anchor
-  // into the persistent staging buffers. Only once the last row is done does it copy the
-  // staging buffers into the live geometry in one shot and move the mesh — the only point
-  // at which the visible terrain changes at all.
+  // into the persistent staging buffers, phase by phase. Only once the 'colors' phase
+  // (which needs the full height buffer) has run does it copy the staging buffers into
+  // the live geometry in one shot and move the mesh — the only point at which the visible
+  // terrain changes at all.
   _processJob() {
     const job = this._job;
     const rowLength = T.segments + 1;
     const rowCount = rowLength;
-    const endRow = Math.min(job.row + T.rebuildRowsPerFrame, rowCount);
 
-    for (let r = job.row; r < endRow; r++) {
-      const base = r * rowLength;
-      for (let c = 0; c < rowLength; c++) {
-        this._computeVertex(job.anchorX, job.anchorZ, base + c, this._stagePos, this._stageCol, this._stageUV);
+    if (job.phase === 'heights') {
+      const endRow = Math.min(job.row + T.rebuildRowsPerFrame, rowCount);
+      for (let r = job.row; r < endRow; r++) {
+        const base = r * rowLength;
+        for (let c = 0; c < rowLength; c++) {
+          this._computeVertexHeight(job.anchorX, job.anchorZ, base + c, this._stagePos, this._stageUV, this._stageHeight);
+        }
       }
+      job.row = endRow;
+      if (endRow >= rowCount) {
+        job.phase = 'colors';
+      }
+      return;
     }
-    job.row = endRow;
 
-    if (endRow < rowCount) return;
+    // 'colors' phase: no noise calls, just arithmetic on the already-computed height
+    // buffer (~1ms for the whole grid, measured) — cheap enough to finish in one frame
+    // instead of chunking further, then finalize immediately.
+    const total = rowCount * rowLength;
+    for (let i = 0; i < total; i++) {
+      this._computeVertexColor(i, this._stageHeight, this._stageCol);
+    }
 
     const pos = this.geometry.attributes.position;
     const col = this.geometry.attributes.color;
